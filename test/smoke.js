@@ -41,6 +41,42 @@ const assert = require('assert');
     await page.click(`[data-act="pick"][data-v="${l.id}"]`);
     assert.strictEqual(await page.locator('button.right').count(), 1, l.id);
   }
+  // 正常模式：每课内容齐全、五步可走、自测能记进度
+  const deepProblems = await page.evaluate(() => PP.lessons.flatMap((l) => {
+    const d = PP.deep[l.id] || {};
+    const out = ['intent', 'pain', 'bad', 'roles', 'pros', 'cons', 'vs', 'ask', 'answer'].filter((k) => !d[k]).map((k) => l.id + ' 缺 ' + k);
+    for (const [id] of d.vs || []) if (id === l.id || !PP.lessons.some((x) => x.id === id)) out.push(l.id + ' 对比指向错误: ' + id);
+    return out;
+  }));
+  assert.deepStrictEqual(deepProblems, []);
+  await page.goto(url + '#home');
+  await page.click('#modes [data-mode="pro"]');
+  assert.ok((await page.textContent('h1')).includes('今天学什么'));
+  assert.ok((await page.textContent('main')).includes(`1 / ${lessons.length} 课`), '两种模式的进度应分开');
+  for (const l of lessons) {
+    await page.goto(url + '#lesson-' + l.id);
+    for (let i = 0; i < 5; i++) {
+      await page.click(`.steps [data-v="${i}"]`);
+      assert.ok(!/undefined|还没有正常模式/.test(await page.textContent('main')), l.id + ' 第 ' + i + ' 步');
+    }
+    await page.click('[data-act="reveal"]');
+    await page.click('[data-act="grade"][data-v="yes"]');
+  }
+  await page.goto(url + '#home');
+  assert.ok((await page.textContent('main')).includes(`${lessons.length} / ${lessons.length} 课`));
+  assert.ok((await page.textContent('main')).includes(`双模式掌握 ${lessons.length} 课`));
+  await page.goto(url + '#quiz');
+  await page.click('[data-act="arena"][data-v="all"]');
+  for (let i = 0; i < 8; i++) {
+    await page.locator('.options button').first().click();
+    await page.click('[data-act="arena-next"]');
+  }
+  assert.ok((await page.textContent('h1')).includes('测验结束'));
+  // 模式在刷新后保持
+  await page.reload();
+  assert.strictEqual(await page.getAttribute('html', 'data-mode'), 'pro');
+  await page.click('#modes [data-mode="easy"]');
+
   console.log(Object.entries(outputs).map(([k, v]) => `${k}: ${v.replace(/\n/g, ' | ')}`).join('\n'));
 
   // 答对后记进度
@@ -94,6 +130,16 @@ const assert = require('assert');
     if (hash.startsWith('lesson')) await page.click('.steps [data-v="2"]');
     const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     assert.ok(over <= 0, hash + ' 横向溢出 ' + over);
+  }
+
+  await page.click('#modes [data-mode="pro"]');
+  for (const hash of ['home', 'library', 'students', 'lesson-proxy']) {
+    await page.goto(url + '#' + hash);
+    for (const step of hash.startsWith('lesson') ? [0, 1, 3] : [null]) {
+      if (step !== null) await page.click(`.steps [data-v="${step}"]`);
+      const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      assert.ok(over <= 0, '正常模式 ' + hash + ' 横向溢出 ' + over);
+    }
   }
 
   assert.deepStrictEqual(errors, []);

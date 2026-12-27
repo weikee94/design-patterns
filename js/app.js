@@ -1,8 +1,13 @@
 (function () {
   var store = PP.store;
-  var STEPS = ['听故事', '玩一玩', '看代码', '用在哪', '考一考'];
-  var NAV = [['home', '总览'], ['library', '课程库'], ['clinic', '模式门诊'], ['quiz', '闯关测验'], ['students', '学员'], ['studio', '备课室']];
-  var ui = { route: 'home', step: 0, cat: 'all', search: '', toy: null, pick: null, output: null, symptom: null, arena: null, confirm: null, studio: 'factory', present: false, note: '' };
+  var MODES = {
+    easy: { name: '启蒙', steps: ['听故事', '玩一玩', '看代码', '用在哪', '考一考'], nav: ['总览', '课程库', '模式门诊', '闯关测验', '学员', '备课室'] },
+    pro: { name: '正常', steps: ['问题', '结构', '实现', '取舍', '自测'], nav: ['总览', '课程库', '问题索引', '测验', '学员', '备课室'] }
+  };
+  var ROUTES = ['home', 'library', 'clinic', 'quiz', 'students', 'studio'];
+  var MODE_KEY = 'pattern-playground-mode';
+  var ui = { route: 'home', step: 0, cat: 'all', search: '', toy: null, pick: null, output: null, symptom: null, arena: null, confirm: null, studio: 'factory', present: false, note: '', mode: 'easy', reveal: false };
+  try { if (localStorage.getItem(MODE_KEY) === 'pro') ui.mode = 'pro'; } catch (e) { /* 记不住就用默认 */ }
   var main = document.getElementById('main');
 
   function esc(v) {
@@ -11,12 +16,19 @@
     });
   }
   function color(l) { return 'style="--c:' + PP.cats[l.cat].color + '"'; }
+  function isPro() { return ui.mode === 'pro'; }
+  function catName(k) { return isPro() ? PP.cats[k].pro : PP.cats[k].name; }
+  function setMode(mode) {
+    if (!MODES[mode] || mode === ui.mode) return;
+    ui.mode = mode; ui.step = 0; ui.pick = null; ui.output = null; ui.toy = null; ui.reveal = false; ui.arena = null; ui.present = false;
+    try { localStorage.setItem(MODE_KEY, mode); } catch (e) { /* 同上 */ }
+  }
 
   // ---------- 数据 ----------
   function lessons(includeHidden) {
     var s = store.get();
     var all = PP.lessons.map(function (l) {
-      var copy = Object.assign({}, l), e = s.edits[l.id] || {};
+      var copy = Object.assign({}, l, PP.deep[l.id]), e = s.edits[l.id] || {};
       ['one', 'play', 'note'].forEach(function (k) { if (typeof e[k] === 'string') copy[k] = e[k]; });
       copy.hidden = e.hidden === true;
       return copy;
@@ -29,12 +41,20 @@
     var s = store.get();
     return s.students.filter(function (x) { return x.id === s.current; })[0] || s.students[0];
   }
-  function learned(st, id) { return !!(st && st.done[id]); }
-  function setDone(id, on) {
-    var st = student();
-    if (!st) return;
-    store.update(function () { if (on) st.done[id] = Date.now(); else delete st.done[id]; });
+  function learned(st, id, mode) {
+    var bucket = st && ((mode || ui.mode) === 'pro' ? st.pro : st.done);
+    return !!(bucket && bucket[id]);
   }
+  function both(st, id) { return learned(st, id, 'easy') && learned(st, id, 'pro'); }
+  function setDone(id, on) {
+    var st = student(), key = isPro() ? 'pro' : 'done';
+    if (!st) return;
+    store.update(function () {
+      if (!st[key]) st[key] = {};
+      if (on) st[key][id] = Date.now(); else delete st[key][id];
+    });
+  }
+  function best(st) { return st && (isPro() ? st.bestPro : st.best); }
 
   // 用课程 id 决定固定的选项顺序，重画页面时不会跳来跳去
   function seed(text) { return String(text).split('').reduce(function (n, c) { return (n * 31 + c.charCodeAt(0)) % 100003; }, 7); }
@@ -64,10 +84,11 @@
   // ---------- 公共零件 ----------
   function card(l) {
     var st = student();
+    var badges = ['easy', 'pro'].filter(function (m) { return learned(st, l.id, m); }).map(function (m) { return '<span class="done">✓ ' + MODES[m].name + '</span>'; }).join('');
     return '<a class="brick" ' + color(l) + ' href="#lesson-' + esc(l.id) + '">' +
-      '<span class="row between"><span class="pic">' + esc(l.pic) + '</span><span class="tag">' + PP.cats[l.cat].name + '</span></span>' +
-      '<h3>' + esc(l.name) + '</h3><p class="sub">' + esc(l.one) + '</p>' +
-      (learned(st, l.id) ? '<span class="done">✓ 学会了</span>' : '') + '</a>';
+      '<span class="row between">' + (isPro() ? '<span class="sub">' + esc(l.en || '') + '</span>' : '<span class="pic">' + esc(l.pic) + '</span>') + '<span class="tag">' + catName(l.cat) + '</span></span>' +
+      '<h3>' + esc(l.name) + '</h3><p class="sub">' + esc((isPro() && l.intent) || l.one) + '</p>' +
+      (badges ? '<span class="row">' + badges + '</span>' : '') + '</a>';
   }
   function tower(st) {
     var done = lessons().filter(function (l) { return learned(st, l.id); });
@@ -77,7 +98,7 @@
   function who() {
     var s = store.get();
     if (!s.students.length) return '<a class="btn" href="#students">先添加一位学员</a>';
-    return '<label class="row">正在教 <select id="who">' + s.students.map(function (x) {
+    return '<label class="row">' + (isPro() ? '学员' : '正在教') + ' <select id="who">' + s.students.map(function (x) {
       return '<option value="' + esc(x.id) + '"' + (x.id === student().id ? ' selected' : '') + '>' + esc(x.name) + '</option>';
     }).join('') + '</select></label>';
   }
@@ -85,10 +106,11 @@
   // ---------- 页面 ----------
   var views = {
     home: function () {
+      if (isPro()) return proHome();
       var st = student(), all = lessons(), list = path();
       var next = list.filter(function (l) { return !learned(st, l.id); })[0];
       var count = all.filter(function (l) { return learned(st, l.id); }).length;
-      return '<div class="row between"><h1>今天教什么？</h1>' + who() + '</div>' +
+      return '<div class="row between"><h1>今天教什么？</h1>' + who() + '</div>' + method() +
         '<div class="two">' +
         (next ? '<div class="panel"><p class="sub">下一课</p><div class="row"><span class="pic">' + esc(next.pic) + '</span><h2>' + esc(next.name) + '</h2></div><p>' + esc(next.one) + '</p><div><a class="btn primary" href="#lesson-' + esc(next.id) + '">开始上课</a></div></div>'
           : '<div class="panel"><h2>全部学会了</h2><p>可以让学员反过来教你一遍。</p></div>') +
@@ -107,10 +129,10 @@
     },
 
     library: function () {
-      var chips = [['all', '全部']].concat(Object.keys(PP.cats).map(function (k) { return [k, PP.cats[k].name]; }));
+      var chips = [['all', '全部']].concat(Object.keys(PP.cats).map(function (k) { return [k, catName(k)]; }));
       return '<h1>课程库</h1><div class="row">' + chips.map(function (c) {
         return '<button data-act="cat" data-v="' + c[0] + '" aria-pressed="' + (ui.cat === c[0]) + '">' + c[1] + '</button>';
-      }).join('') + '</div><label class="field">找一课<input id="search" type="search" placeholder="试试：遥控器、缓存、if else" value="' + esc(ui.search) + '"></label><div class="grid" id="grid">' + grid() + '</div>';
+      }).join('') + '</div><label class="field">找一课<input id="search" type="search" placeholder="' + (isPro() ? '试试：缓存、解耦、首屏' : '试试：遥控器、缓存、if else') + '" value="' + esc(ui.search) + '"></label><div class="grid" id="grid">' + grid() + '</div>';
     },
 
     lesson: function (l) {
@@ -119,11 +141,12 @@
       var next = list[at + 1];
       return '<div class="row between"><a href="#library">返回课程库</a><div class="row">' + who() +
         '<button data-act="present" aria-pressed="' + ui.present + '">投屏模式</button></div></div>' +
-        '<div class="row"><span class="pic">' + esc(l.pic) + '</span><div><h1>' + esc(l.name) + '</h1><p class="sub">' + esc(l.en || '') + ' · ' + PP.cats[l.cat].tip + '</p></div></div>' +
-        '<p class="say">' + esc(l.one) + '</p>' +
-        '<div class="steps">' + STEPS.map(function (name, i) {
+        '<div class="row">' + (isPro() ? '' : '<span class="pic">' + esc(l.pic) + '</span>') + '<div><h1>' + esc(l.name) + '</h1><p class="sub">' + esc(l.en || '') + ' · ' + PP.cats[l.cat].tip + '</p></div></div>' +
+        '<p class="say">' + esc((isPro() && l.intent) || l.one) + '</p>' +
+        '<div class="steps">' + MODES[ui.mode].steps.map(function (name, i) {
           return '<button data-act="step" data-v="' + i + '" aria-pressed="' + (ui.step === i) + '">' + (i + 1) + ' ' + name + '</button>';
-        }).join('') + '</div>' + stepView[ui.step](l) +
+        }).join('') + '</div>' + (isPro() ? proStep : stepView)[ui.step](l) +
+        '<div>' + switcher() + '</div>' +
         '<div class="row between"><button data-act="step" data-v="' + (ui.step - 1) + '"' + (ui.step === 0 ? ' disabled' : '') + '>上一步</button>' +
         (st ? '<button data-act="done" data-v="' + esc(l.id) + '" aria-pressed="' + learned(st, l.id) + '">' + (learned(st, l.id) ? '✓ 学会了' : '标记为学会') + '</button>' : '') +
         (ui.step < 4 ? '<button class="primary" data-act="step" data-v="' + (ui.step + 1) + '">下一步</button>'
@@ -138,19 +161,21 @@
         }).join('') + '</div></div>';
       };
       var picked = PP.symptoms[ui.symptom];
-      return '<h1>模式门诊</h1><p class="sub">哪里不舒服？点一个症状，看看哪块积木能帮忙。先确认问题真的存在，再用模式。</p>' +
-        (picked ? '<div class="panel" id="rx"><h2>处方：' + esc(picked.q) + '</h2><div class="grid">' + picked.to.map(find).filter(Boolean).map(card).join('') + '</div></div>' : '') +
+      return (isPro() ? '<h1>问题索引</h1><p class="sub">从现象反查模式。先确认问题真实存在，再决定要不要引入抽象。</p>'
+        : '<h1>模式门诊</h1><p class="sub">哪里不舒服？点一个症状，看看哪块积木能帮忙。先确认问题真的存在，再用模式。</p>') +
+        (picked ? '<div class="panel" id="rx"><h2>' + (isPro() ? '可选方案：' : '处方：') + esc(picked.q) + '</h2><div class="grid">' + picked.to.map(find).filter(Boolean).map(card).join('') + '</div></div>' : '') +
         '<div class="two">' + group(false, '日常写代码') + group(true, '做 AI 应用') + '</div>';
     },
 
     quiz: function () {
       var a = ui.arena, st = student();
       if (!a) {
-        return '<h1>闯关测验</h1><p class="sub">8 道情景题：听一个麻烦，选一块积木。成绩记在当前学员名下。</p>' + who() +
+        return (isPro() ? '<h1>测验</h1><p class="sub">8 道工程问题：读一个现象，选最合适的模式。成绩记在当前学员的正常模式下。</p>'
+          : '<h1>闯关测验</h1><p class="sub">8 道情景题：听一个麻烦，选一块积木。成绩记在当前学员名下。</p>') + who() +
           '<div class="row"><button class="primary" data-act="arena" data-v="core">考设计模式</button><button data-act="arena" data-v="all">全部混合考</button></div>';
       }
       if (a.i >= a.ids.length) {
-        return '<h1>闯关结束</h1><div class="panel"><h2>' + a.score + ' / ' + a.ids.length + '</h2><p class="pic" aria-hidden="true">' + '⭐'.repeat(Math.max(1, Math.round(a.score / a.ids.length * 3))) + '</p>' +
+        return '<h1>' + (isPro() ? '测验结束' : '闯关结束') + '</h1><div class="panel"><h2>' + a.score + ' / ' + a.ids.length + '</h2>' + (isPro() ? '' : '<p class="pic" aria-hidden="true">' + '⭐'.repeat(Math.max(1, Math.round(a.score / a.ids.length * 3))) + '</p>') +
           (a.wrong.length ? '<p>再看一看这几课：</p><div class="grid">' + a.wrong.map(find).filter(Boolean).map(card).join('') + '</div>' : '<p>全部答对。</p>') +
           '<div><button class="primary" data-act="arena-end">再来一次</button></div></div>';
       }
@@ -163,15 +188,16 @@
 
     students: function () {
       var s = store.get(), all = lessons(), st = student(), keys = Object.keys(PP.cats);
-      return '<h1>学员</h1><form class="row" data-form="student"><label class="field">新学员名字<input id="name" maxlength="30" required></label><button class="primary">添加</button></form>' +
-        (s.students.length ? '<div class="panel table"><table><thead><tr><th>学员</th>' + keys.map(function (k) { return '<th>' + PP.cats[k].name + '</th>'; }).join('') + '<th>闯关</th><th></th></tr></thead><tbody>' +
+      return '<h1>学员</h1><p class="sub">下面显示的是' + MODES[ui.mode].name + '模式的进度，切换模式可看另一套。“双模式”指两种都学会。</p><form class="row" data-form="student"><label class="field">新学员名字<input id="name" maxlength="30" required></label><button class="primary">添加</button></form>' +
+        (s.students.length ? '<div class="panel table"><table><thead><tr><th>学员</th>' + keys.map(function (k) { return '<th>' + catName(k) + '</th>'; }).join('') + '<th>双模式</th><th>测验</th><th></th></tr></thead><tbody>' +
           s.students.map(function (x) {
             return '<tr><td><button data-act="pick-student" data-v="' + esc(x.id) + '" aria-pressed="' + (x.id === st.id) + '">' + esc(x.name) + '</button></td>' +
               keys.map(function (k) {
                 var group = all.filter(function (l) { return l.cat === k; });
-                return '<td>' + group.filter(function (l) { return x.done[l.id]; }).length + '/' + group.length + '</td>';
+                return '<td>' + group.filter(function (l) { return learned(x, l.id); }).length + '/' + group.length + '</td>';
               }).join('') +
-              '<td>' + (x.best ? x.best.score + '/' + x.best.total : '—') + '</td><td><button data-act="del-student" data-v="' + esc(x.id) + '">' + (ui.confirm === x.id ? '确认删除' : '删除') + '</button></td></tr>';
+              '<td>' + all.filter(function (l) { return both(x, l.id); }).length + '/' + all.length + '</td>' +
+              '<td>' + (best(x) ? best(x).score + '/' + best(x).total : '—') + '</td><td><button data-act="del-student" data-v="' + esc(x.id) + '">' + (ui.confirm === x.id ? '确认删除' : '删除') + '</button></td></tr>';
           }).join('') + '</tbody></table></div>' +
           '<div class="panel"><h2>' + esc(st.name) + ' 学会了哪些</h2>' + tower(st) + '<div class="checks">' + all.map(function (l) {
             return '<label><input type="checkbox" id="c-' + esc(l.id) + '" data-done="' + esc(l.id) + '"' + (learned(st, l.id) ? ' checked' : '') + '> ' + esc(l.name) + '</label>';
@@ -183,7 +209,7 @@
       var all = lessons(true);
       var l = find(ui.studio) || all[0];
       var custom = store.get().custom.some(function (x) { return x.id === l.id; });
-      return '<h1>备课室</h1><p class="sub">改成你自己的讲法。改动只影响你看到的版本。</p>' +
+      return '<h1>备课室</h1><p class="sub">这里改的是启蒙模式的讲法，只影响你看到的版本。隐藏课程对两种模式都生效。</p>' +
         (ui.note ? '<p class="say" role="status">' + esc(ui.note) + '</p>' : '') +
         '<div class="two"><form class="panel" data-form="edit"><h2>改一课</h2>' +
         '<label class="field">课程<select id="studio-pick">' + all.map(function (x) {
@@ -209,13 +235,82 @@
     }
   };
 
+  // ---------- 两种模式共用的零件 ----------
+  function method() {
+    return '<p class="sub">双模式学习：先用正常模式弄懂，再切到启蒙模式讲给别人听。讲得清楚才算真会。</p>';
+  }
+  function switcher() {
+    var other = isPro() ? 'easy' : 'pro';
+    return '<button data-act="mode" data-v="' + other + '">换成' + MODES[other].name + '模式看这一课</button>';
+  }
+
+  function proHome() {
+    var st = student(), all = lessons();
+    var next = path().filter(function (l) { return !learned(st, l.id); })[0];
+    var count = all.filter(function (l) { return learned(st, l.id); }).length;
+    var mastered = all.filter(function (l) { return both(st, l.id); }).length;
+    return '<div class="row between"><h1>今天学什么？</h1>' + who() + '</div>' + method() +
+      '<div class="two">' +
+      (next ? '<div class="panel"><p class="sub">下一课</p><h2>' + esc(next.name) + '</h2><p>' + esc(next.intent || next.one) + '</p><div><a class="btn primary" href="#lesson-' + esc(next.id) + '">开始学习</a></div></div>'
+        : '<div class="panel"><h2>正常模式全部完成</h2><p>切到启蒙模式，试着把它们讲出来。</p></div>') +
+      '<div class="panel"><p class="sub">' + (st ? esc(st.name) + ' 的进度' : '进度') + '</p><h2>' + count + ' / ' + all.length + ' 课</h2>' +
+      '<p>双模式掌握 ' + mastered + ' 课</p><p class="sub">' + (best(st) ? '最近测验：' + best(st).score + ' / ' + best(st).total : '还没有测验记录') + '</p></div></div>' +
+      '<div class="panel"><h2>学习路径</h2>' + Object.keys(PP.cats).map(function (key) {
+        var group = all.filter(function (l) { return l.cat === key; });
+        if (!group.length) return '';
+        var n = group.filter(function (l) { return learned(st, l.id); }).length;
+        return '<div class="track"><div class="row between"><strong>' + catName(key) + '</strong><span class="sub">' + n + ' / ' + group.length + '</span></div>' +
+          '<progress max="' + group.length + '" value="' + n + '" style="--c:' + PP.cats[key].color + '" aria-label="' + catName(key) + '进度"></progress>' +
+          '<div class="blocks">' + group.map(function (l) {
+            return '<a class="pill' + (learned(st, l.id) ? ' on' : '') + '" href="#lesson-' + esc(l.id) + '">' + (learned(st, l.id) ? '✓ ' : '') + esc(l.name) + '</a>';
+          }).join('') + '</div></div>';
+      }).join('') + '</div>';
+  }
+
+  function missing() {
+    return '<div class="panel"><p>这一课还没有正常模式的内容。</p><div>' + switcher() + '</div></div>';
+  }
+
+  var proStep = [
+    function (l) {
+      if (!l.pain) return missing();
+      return '<div class="panel"><h3>要解决的问题</h3><p>' + esc(l.pain) + '</p></div><h3>改之前</h3><pre><code>' + esc(l.bad) + '</code></pre>';
+    },
+    function (l) {
+      if (!l.roles) return missing();
+      return '<div class="panel"><h3>参与者与协作</h3><ol class="flow">' + l.roles.map(function (r) {
+        return '<li><strong>' + esc(r[0]) + '</strong><span>' + esc(r[1]) + '</span></li>';
+      }).join('') + '</ol></div>';
+    },
+    function (l) { return '<h3>改之后</h3>' + stepView[2](l); },
+    function (l) {
+      if (!l.pros) return missing();
+      var related = (l.vs || []).map(function (v) {
+        var other = find(v[0]);
+        return other && !other.hidden ? '<tr><td><a href="#lesson-' + esc(other.id) + '">' + esc(other.name) + '</a></td><td>' + esc(v[1]) + '</td></tr>' : '';
+      }).join('');
+      var box = function (title, text) { return '<div class="panel"><h3>' + title + '</h3><p>' + esc(text) + '</p></div>'; };
+      return '<div class="two">' + box('收益', l.pros) + box('代价', l.cons) + box('实际场景', l.use) + box('什么时候别用', l.avoid) + box('AI 应用里', l.ai) +
+        '<div class="panel"><h3>对 AI 这样说</h3><textarea id="prompt" rows="3" readonly aria-label="给 AI 的提示语">' + esc(l.say) + '</textarea><div><button data-act="copy" data-from="prompt">复制</button></div></div></div>' +
+        (related ? '<div class="panel table"><h3>和相近模式的区别</h3><table><tbody>' + related + '</tbody></table></div>' : '');
+    },
+    function (l) {
+      if (!l.ask) return missing();
+      return '<div class="panel"><h2>' + esc(l.ask) + '</h2><p class="sub">先自己回答，再看参考答案。</p>' +
+        (ui.reveal ? '<p role="status">' + esc(l.answer) + '</p><div class="row">' +
+          (student() ? '<button class="primary" data-act="grade" data-v="yes">我答对了</button><button data-act="grade" data-v="no">还没掌握</button>' : '') + '</div>'
+          : '<div><button class="primary" data-act="reveal">看参考答案</button></div>') + '</div>';
+    }
+  ];
+
   function question(l, picked, act, count) {
-    return '<div class="panel"><h2>' + esc(l.case || l.one) + '</h2><p class="sub">哪块积木能帮忙？</p><div class="options">' +
+    var text = isPro() ? l.pain : l.case || l.one;
+    return '<div class="panel"><h2>' + esc(text) + '</h2><p class="sub">' + (isPro() ? '哪个模式最合适？' : '哪块积木能帮忙？') + '</p><div class="options">' +
       options(l, count).map(function (o) {
         var cls = !picked ? '' : o.id === l.id ? 'right' : o.id === picked ? 'wrong' : '';
-        return '<button class="' + cls + '" data-act="' + act + '" data-v="' + esc(o.id) + '"' + (picked ? ' disabled' : '') + '>' + esc(o.pic) + ' ' + esc(o.name) + (cls === 'right' ? '（正确）' : cls === 'wrong' ? '（你选的）' : '') + '</button>';
+        return '<button class="' + cls + '" data-act="' + act + '" data-v="' + esc(o.id) + '"' + (picked ? ' disabled' : '') + '>' + (isPro() ? '' : esc(o.pic) + ' ') + esc(o.name) + (cls === 'right' ? '（正确）' : cls === 'wrong' ? '（你选的）' : '') + '</button>';
       }).join('') + '</div>' +
-      (picked ? '<p class="say" role="status">' + (picked === l.id ? '答对了！' : '差一点。') + ' ' + esc(l.one) + '</p>' : '') + '</div>';
+      (picked ? '<p class="say" role="status">' + (picked === l.id ? '答对了！' : '差一点。') + ' ' + esc((isPro() && l.intent) || l.one) + '</p>' : '') + '</div>';
   }
 
   var stepView = [
@@ -264,7 +359,7 @@
     var q = ui.search.trim().toLowerCase();
     var list = lessons().filter(function (l) {
       if (ui.cat !== 'all' && l.cat !== ui.cat) return false;
-      return !q || [l.name, l.en, l.one, l.case, l.use, l.ai, (l.story || []).join('')].join(' ').toLowerCase().indexOf(q) >= 0;
+      return !q || [l.name, l.en, l.one, l.case, l.use, l.ai, l.intent, l.pain, (l.story || []).join('')].join(' ').toLowerCase().indexOf(q) >= 0;
     });
     return list.length ? list.map(card).join('') : '<p class="sub">没有找到。换个词试试。</p>';
   }
@@ -277,17 +372,21 @@
     main.innerHTML = views[name](lesson);
     if (key) { var again = main.querySelector(key); if (again && !again.disabled) again.focus({ preventScroll: true }); }
     document.body.classList.toggle('present', ui.present && name === 'lesson');
-    document.getElementById('nav').innerHTML = NAV.map(function (n) {
-      var on = n[0] === name || (name === 'lesson' && n[0] === 'library');
-      return '<a href="#' + n[0] + '"' + (on ? ' aria-current="page"' : '') + '>' + n[1] + '</a>';
+    document.documentElement.dataset.mode = ui.mode;
+    document.getElementById('nav').innerHTML = ROUTES.map(function (route, i) {
+      var on = route === name || (name === 'lesson' && route === 'library');
+      return '<a href="#' + route + '"' + (on ? ' aria-current="page"' : '') + '>' + MODES[ui.mode].nav[i] + '</a>';
     }).join('');
+    Array.prototype.forEach.call(document.querySelectorAll('#modes button'), function (b) {
+      b.setAttribute('aria-pressed', String(b.dataset.mode === ui.mode));
+    });
     document.getElementById('where').textContent = store.where();
   }
 
   function go() {
     var route = location.hash.slice(1) || 'home';
     if (route !== ui.route) {
-      ui.route = route; ui.step = 0; ui.pick = null; ui.output = null; ui.toy = null; ui.confirm = null; ui.note = '';
+      ui.route = route; ui.step = 0; ui.reveal = false; ui.pick = null; ui.output = null; ui.toy = null; ui.confirm = null; ui.note = '';
       window.scrollTo(0, 0);
     }
     render();
@@ -296,7 +395,10 @@
   // ---------- 动作：每个按钮对应一条命令 ----------
   var actions = {
     cat: function (v) { ui.cat = v; },
-    step: function (v) { ui.step = Math.max(0, Math.min(4, Number(v))); ui.output = null; ui.pick = null; },
+    mode: setMode,
+    reveal: function () { ui.reveal = true; },
+    grade: function (v) { setDone(ui.route.slice(7), v === 'yes'); },
+    step: function (v) { ui.step = Math.max(0, Math.min(4, Number(v))); ui.output = null; ui.pick = null; ui.reveal = false; },
     present: function () { ui.present = !ui.present; },
     done: function (v) { setDone(v, !learned(student(), v)); },
     toy: function (v) { var l = find(ui.toy.id); ui.toy.msg = l.toy.acts[v][1](ui.toy.s); },
@@ -305,7 +407,7 @@
     retry: function () { ui.pick = null; },
     symptom: function (v) { ui.symptom = Number(v); setTimeout(function () { var rx = document.getElementById('rx'); if (rx) rx.scrollIntoView({ block: 'nearest' }); }); },
     arena: function (v) {
-      var pool = lessons().filter(function (l) { return l.case && (v === 'all' || ['base', 'make', 'build', 'act'].indexOf(l.cat) >= 0); });
+      var pool = lessons().filter(function (l) { return (isPro() ? l.pain : l.case) && (v === 'all' || ['base', 'make', 'build', 'act'].indexOf(l.cat) >= 0); });
       for (var i = pool.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), t = pool[i]; pool[i] = pool[j]; pool[j] = t; }
       if (pool.length) ui.arena = { ids: pool.slice(0, 8).map(function (l) { return l.id; }), i: 0, score: 0, pick: null, wrong: [] };
     },
@@ -317,7 +419,7 @@
     'arena-next': function () {
       var a = ui.arena, st = student();
       a.i++; a.pick = null;
-      if (a.i >= a.ids.length && st) store.update(function () { st.best = { score: a.score, total: a.ids.length }; });
+      if (a.i >= a.ids.length && st) store.update(function () { st[isPro() ? 'bestPro' : 'best'] = { score: a.score, total: a.ids.length }; });
     },
     'arena-end': function () { ui.arena = null; },
     'pick-student': function (v) { store.update(function (s) { s.current = v; }); },
@@ -353,7 +455,7 @@
       if (!name) return;
       var id = 's' + Date.now().toString(36);
       document.getElementById('name').value = '';
-      store.update(function (s) { s.students.push({ id: id, name: name, done: {}, best: null }); s.current = id; });
+      store.update(function (s) { s.students.push({ id: id, name: name, done: {}, pro: {}, best: null }); s.current = id; });
     },
     edit: function () {
       var id = (find(ui.studio) || lessons(true)[0]).id;
@@ -409,6 +511,10 @@
     if (e.key === 'ArrowRight') { actions.step(ui.step + 1); render(); }
     else if (e.key === 'ArrowLeft') { actions.step(ui.step - 1); render(); }
     else if (e.key === 'Escape' && ui.present) { ui.present = false; render(); }
+  });
+  document.getElementById('modes').addEventListener('click', function (e) {
+    var b = e.target.closest('button');
+    if (b) { setMode(b.dataset.mode); render(); }
   });
   window.addEventListener('hashchange', go);
   store.subscribe(function (dataChanged) {
