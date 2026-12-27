@@ -1,5 +1,5 @@
 // 冒烟测试：走一遍每节课、每个玩具按钮、每段可运行代码，以及管理功能。
-// 运行：node admin/test/smoke.js   （需要 playwright）
+// 运行：node test/smoke.js   （需要 playwright）
 const { chromium } = require('playwright');
 const path = require('path');
 const assert = require('assert');
