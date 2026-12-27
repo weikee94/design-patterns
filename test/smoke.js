@@ -196,6 +196,29 @@ const assert = require('assert');
     }
   }
 
+  // 底色逐级拉开，四级墨色在各自能用的底色上都看得清（WCAG AA 4.5）
+  for (const theme of ['light', 'dark']) for (const mode of ['easy', 'pro']) {
+    const bad = await page.evaluate(([theme, mode]) => {
+      const root = document.documentElement, was = root.dataset.mode;
+      root.dataset.theme = theme; root.dataset.mode = mode;
+      const css = getComputedStyle(root), out = [];
+      const lum = (name) => {
+        const hex = css.getPropertyValue('--' + name).trim().replace(/^#(.)(.)(.)$/, '#$1$1$2$2$3$3');
+        const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+      const bases = ['canvas', 's1', 's2', 's3', 's4'];
+      bases.slice(1).forEach((s, i) => { if (theme === 'light' ? lum(s) >= lum(bases[i]) : lum(s) <= lum(bases[i])) out.push(s + ' 没有拉开'); });
+      const uses = { 'ink-1': 5, 'ink-2': 5, 'ink-3': 5, 'ink-4': 2, accent: 4, good: 4, bad: 4 };
+      for (const ink in uses) for (const s of bases.slice(0, uses[ink])) if (ratio(ink, s) < 4.5) out.push(ink + ' 在 ' + s + ' 上看不清');
+      if (ratio('solid', 'on-solid') < 7) out.push('主按钮对比不够');
+      delete root.dataset.theme; root.dataset.mode = was;
+      return out;
+    }, [theme, mode]);
+    assert.deepStrictEqual(bad, [], theme + ' ' + mode);
+  }
+
   // 字体服务器没有响应时，页面也要能显示
   const slow = await browser.newPage();
   await slow.route(/^https:/, () => {}); // 一直不回应

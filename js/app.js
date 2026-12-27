@@ -426,7 +426,7 @@
 
   function question(l, picked, act, count) {
     var text = isPro() ? l.pain : l.kidCase || l.case || l.one;
-    return '<div class="panel"><h2>' + esc(text) + '</h2><p class="sub">' + (isPro() ? '哪个模式最合适？' : '哪块积木能帮忙？') + '</p><div class="options">' +
+    return '<div class="panel"><h2 class="ask">' + esc(text) + '</h2><p class="sub">' + (isPro() ? '哪个模式最合适？' : '哪块积木能帮忙？') + '</p><div class="options">' +
       options(l, count).map(function (o) {
         var cls = !picked ? '' : o.id === l.id ? 'right' : o.id === picked ? 'wrong' : '';
         return '<button class="' + cls + '" data-act="' + act + '" data-v="' + esc(o.id) + '"' + (picked ? ' disabled' : '') + '>' + (isPro() ? '' : esc(o.pic) + ' ') + esc(o.name) + (cls === 'right' ? '（正确）' : cls === 'wrong' ? '（你选的）' : '') + '</button>';
