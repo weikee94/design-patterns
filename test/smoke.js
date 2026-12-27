@@ -63,7 +63,9 @@ const assert = require('assert');
     for (let i = 0; i < l.acts; i++) await page.click(`[data-act="toy"][data-v="${i}"]`);
     await page.click('.steps [data-v="2"]');
     if (l.runnable) {
-      await page.click('[data-act="run"]');
+      await page.click('[data-ed="run"]');
+      await page.waitForSelector('.ed-result:not([hidden])');
+      assert.ok(await page.locator('.ed-why').isHidden(), l.id + ' 示例代码报错');
       outputs[l.id] = await page.textContent('pre.out');
       assert.ok(outputs[l.id] && !/出错了|undefined/.test(outputs[l.id]), l.id + ' 运行结果异常: ' + outputs[l.id]);
     }
@@ -207,6 +209,59 @@ const assert = require('assert');
     await page.click('[data-act="critic-next"]');
   }
   assert.ok((await page.textContent('main')).includes(`${answers.length} / ${answers.length}`));
+
+  // 代码编辑器：改了自动运行、报错指到行、死循环停得下来、能还原和找回、刷新后还在
+  await page.goto(url + '#lesson-factory');
+  await page.click('.steps [data-v="2"]');
+  const area = page.locator('.ed textarea');
+  const type = async (text) => { await area.focus(); await page.keyboard.press('ControlOrMeta+A'); await page.keyboard.insertText(text); };
+  const see = (sel, text) => page.waitForFunction(([s, t]) => { const el = document.querySelector(s); return el && !el.hidden && el.textContent.includes(t); }, [sel, text], { timeout: 5000 });
+  const example = await area.inputValue();
+  await type('console.log({ a: [1, "x"] })');
+  await see('.out', "{a: [1, 'x']}");
+  await type('console.log(1);\nfoo()');
+  await see('.ed-why', '第 2 行：找不到 foo');
+  await type('console.log（1）');
+  await see('.ed-why', '中文标点 （');
+  await type('foo(1');
+  await see('.ed-why', '第 1 行：代码没写完');
+  await type('while (true) {}');
+  await see('.ed-why', '已经停下');
+  await type('');
+  await page.keyboard.type('if (true) {\nconsole.log("缩进");\n}');
+  assert.strictEqual(await area.inputValue(), 'if (true) {\n  console.log("缩进");\n}');
+  await see('.out', '缩进');
+  await page.reload();
+  await page.click('.steps [data-v="2"]');
+  assert.ok((await area.inputValue()).includes('缩进'), '刷新后改动丢了');
+  await page.click('[data-ed="swap"]');
+  assert.strictEqual(await area.inputValue(), example);
+  await see('.out', '草莓');
+  await page.click('[data-ed="swap"]');
+  assert.ok((await area.inputValue()).includes('缩进'), '没有找回修改');
+  // 投屏会重画页面，编辑器要原样留下；没动手改时 Tab 能离开编辑框
+  await see('.out', '缩进');
+  await page.click('[data-act="present"]');
+  assert.ok(await page.locator('.ed-result').isVisible());
+  await page.click('[data-act="present"]');
+  await page.click('[data-ed="swap"]');
+  await area.focus();
+  await page.keyboard.press('Tab');
+  assert.strictEqual(await page.evaluate(() => document.activeElement.dataset.ed), 'run');
+  // 长行时光标不能跑出可见区域
+  await type('// ' + '长'.repeat(80));
+  await page.keyboard.type('x');
+  assert.ok(await page.evaluate(() => document.querySelector('.ed').scrollLeft > 0), '长行没有跟着光标滚动');
+  await page.click('[data-ed="swap"]');
+  // 不许开 Worker 的页面里，原始示例仍能运行
+  const strict = await browser.newPage();
+  await strict.route(/^https:/, (r) => r.abort());
+  await strict.addInitScript(() => { window.Worker = function () { throw new Error('blocked'); }; });
+  await strict.goto(url + '#lesson-factory');
+  await strict.click('.steps [data-v="2"]');
+  await strict.click('[data-ed="run"]');
+  assert.ok((await strict.textContent('.out')).includes('草莓'));
+  await strict.close();
 
   // 间隔复习：学会 8 天后提醒，答对后不再提醒
   await page.evaluate(() => {
