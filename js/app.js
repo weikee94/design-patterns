@@ -47,6 +47,7 @@
       var copy = Object.assign({}, l, PP.deep[l.id]), e = s.edits[l.id] || {}, plain = PP.easy[l.id];
       if (plain) ['why', 'limit', 'real', 'daily', 'kidAi', 'stop'].forEach(function (k, i) { copy[k] = plain[i]; });
       copy.kidCase = PP.easyCases[l.id];
+      copy.tryIt = PP.steps[l.id];
       ['one', 'play', 'note'].forEach(function (k) { if (typeof e[k] === 'string') copy[k] = e[k]; });
       copy.hidden = e.hidden === true;
       return copy;
@@ -183,7 +184,11 @@
     return '<div><h1>学设计模式，想听哪种讲法？</h1><p class="sub">AI 会写代码了，但用什么结构，还得你来定。</p></div><div class="two">' +
       choice('easy', '启蒙模式', '像听故事一样：小漫画，加上可以点的玩具。适合第一次接触，或想学会讲给别人。') +
       choice('pro', '正常模式', '问题、代码、取舍和自测。适合写过代码、想在项目里用对的人。') +
-      '</div><p class="sub">每课五步，两种模式随时能切换。</p><div><button data-act="browse">先逛逛全部内容</button></div>';
+      '</div><div class="panel tryit"><h3>三步上手</h3><ol>' +
+      '<li><strong>选讲法</strong><span>点上面任意一个，直接进第一课。</span></li>' +
+      '<li><strong>走五步</strong><span>跟着底部的“下一步”走，最后答一道题。</span></li>' +
+      '<li><strong>用起来</strong><span>照第三步里的清单在自己项目里试一次，过几天回来复习。</span></li></ol></div>' +
+      '<p class="sub">两种模式随时能切换。</p><div><button data-act="browse">先逛逛全部内容</button></div>';
   }
 
   var views = {
@@ -370,6 +375,13 @@
       (l.fix ? '<p class="sub">笔记订正：' + esc(l.fix) + '</p>' : '') +
       (l.issue ? '<p class="sub">原始笔记：<a href="https://github.com/weikee94/design-patterns/issues/' + Number(l.issue) + '" target="_blank" rel="noopener">Issue ' + Number(l.issue) + '</a></p>' : '');
   }
+  // 学完就能在自己项目里动手
+  function tryIt(l) {
+    if (!l.tryIt) return '';
+    return '<div class="panel tryit"><h3>在你的项目里上手</h3><ol>' + ['找信号', '改一处', '验证'].map(function (name, i) {
+      return '<li><strong>' + name + '</strong><span>' + esc(l.tryIt[i]) + '</span></li>';
+    }).join('') + '</ol></div>';
+  }
   function note(title, text) { return '<div class="panel"><h3>' + title + '</h3><p>' + esc(text) + '</p></div>'; }
   // 工程说法：启蒙模式里收起来，想看再点开
   function engineering(l) {
@@ -392,7 +404,7 @@
         return '<li><strong>' + esc(r[0]) + '</strong><span>' + esc(r[1]) + '</span></li>';
       }).join('') + '</ol></div>';
     },
-    function (l) { return '<h3>改之后</h3>' + codeBlock(l); },
+    function (l) { return '<h3>改之后</h3>' + codeBlock(l) + tryIt(l); },
     function (l) {
       if (!l.pros) return missing();
       var related = (l.vs || []).map(function (v) {
@@ -450,7 +462,7 @@
     function (l) {
       return (l.real ? '<div class="panel"><h3>那它实际上是</h3><p>' + esc(l.real) + '</p>' +
         (l.map ? '<div class="table"><table><thead><tr><th>故事里</th><th>代码里</th></tr></thead><tbody>' +
-          l.map.map(function (m) { return '<tr><td>' + esc(m[0]) + '</td><td>' + esc(m[1]) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '') + '</div>' : '') + codeBlock(l);
+          l.map.map(function (m) { return '<tr><td>' + esc(m[0]) + '</td><td>' + esc(m[1]) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '') + '</div>' : '') + codeBlock(l) + tryIt(l);
     },
     function (l) {
       if (!l.daily) return l.use ? engineering(l) : '<p class="sub">这一课还没有补充应用场景。</p>';

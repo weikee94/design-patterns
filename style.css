@@ -127,6 +127,11 @@ body.present pre { font-size: 1.05rem; }
 details.panel { border-top: 1px solid var(--line); padding-top: 20px; }
 details.panel > .two { padding-top: 8px; }
 
+.tryit ol { list-style: none; margin: 0; padding: 0; counter-reset: step; display: flex; flex-direction: column; gap: 12px; }
+.tryit li { counter-increment: step; display: grid; grid-template-columns: 28px 1fr; column-gap: 10px; }
+.tryit li::before { content: counter(step); grid-row: span 2; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--surface); display: grid; place-items: center; font-weight: 700; }
+.tryit li span { color: var(--muted); }
+
 /* 首页 */
 .hero { display: flex; gap: 20px; align-items: center; background: var(--surface); border: 2px solid var(--c); border-bottom-width: 8px; border-radius: 18px; padding: 24px; }
 .hero > div { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; min-width: 0; }

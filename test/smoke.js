@@ -16,6 +16,7 @@ const assert = require('assert');
 
   // 第一次打开：选讲法，直接进第一课
   assert.strictEqual(await page.locator('.choice').count(), 2);
+  assert.strictEqual(await page.locator('.tryit li').count(), 3, '首次打开应有三步上手');
   await page.click('.choice[data-v="easy"]');
   await page.waitForSelector('.steps');
   assert.ok(page.url().endsWith('#lesson-factory'));
@@ -50,6 +51,8 @@ const assert = require('assert');
     });
   });
   assert.deepStrictEqual(plainProblems, []);
+  const noSteps = await page.evaluate(() => PP.lessons.filter((l) => !PP.steps[l.id] || PP.steps[l.id].length !== 3 || PP.steps[l.id].some((x) => !x)).map((l) => l.id));
+  assert.deepStrictEqual(noSteps, [], '缺上手步骤');
   const badReview = await page.evaluate(() => PP.reviews.filter((r) => !r.options.includes(r.answer) || !r.options.includes('none') ||
     r.options.some((id) => id !== 'none' && !PP.lessons.some((l) => l.id === id))).length);
   assert.strictEqual(badReview, 0, '评审题选项有误');
@@ -72,6 +75,10 @@ const assert = require('assert');
     assert.strictEqual(await page.locator('.options button').count(), 3, l.id);
     await page.click(`[data-act="pick"][data-v="${l.id}"]`);
     assert.strictEqual(await page.locator('button.right').count(), 1, l.id);
+    await page.click('.steps [data-v="2"]');
+    assert.strictEqual(await page.locator('.tryit li').count(), 3, l.id + ' 启蒙模式缺上手步骤');
+    await page.click('.steps [data-v="4"]');
+    await page.click(`[data-act="pick"][data-v="${l.id}"]`);
     assert.strictEqual(await page.locator('#celebrate').count(), 1, l.id + ' 答对后应有庆祝');
   }
   // 正常模式：每课内容齐全、五步可走、自测能记进度
@@ -91,6 +98,7 @@ const assert = require('assert');
     for (let i = 0; i < 5; i++) {
       await page.click(`.steps [data-v="${i}"]`);
       assert.ok(!/undefined|还没有正常模式/.test(await page.textContent('main')), l.id + ' 第 ' + i + ' 步');
+      if (i === 2) assert.strictEqual(await page.locator('.tryit li').count(), 3, l.id + ' 正常模式缺上手步骤');
       assert.strictEqual(await page.evaluate(() => scrollY), 0, l.id + ' 换步后应回到顶部');
     }
     await page.click('[data-act="reveal"]');
