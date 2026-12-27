@@ -182,6 +182,20 @@ const assert = require('assert');
   await slow.goto(url, { waitUntil: 'commit' });
   await slow.waitForFunction(() => performance.getEntriesByName('first-contentful-paint').length > 0, null, { timeout: 5000 });
 
+  // 样式和脚本还没到时显示骨架屏，加载完后移除
+  const waiting = await browser.newPage();
+  const held = [];
+  await waiting.route(/^https:/, (r) => r.abort());
+  await waiting.route(/(style\.css|app\.js)$/, (r) => { held.push(r); });
+  await waiting.goto(url, { waitUntil: 'commit' });
+  await waiting.waitForFunction(() => performance.getEntriesByName('first-contentful-paint').length > 0 || performance.getEntriesByName('first-paint').length > 0, null, { timeout: 5000 });
+  assert.ok(await waiting.locator('#boot').isVisible(), '加载时没有骨架屏');
+  await waiting.unroute(/(style\.css|app\.js)$/);
+  await Promise.all(held.map((r) => r.continue()));
+  await waiting.waitForSelector('main h1');
+  assert.strictEqual(await waiting.locator('#boot').count(), 0, '骨架屏没有移除');
+  await waiting.close();
+
   // 代码评审：全部答完能记成绩
   await page.click('#modes [data-mode="easy"]');
   await page.goto(url + '#quiz');

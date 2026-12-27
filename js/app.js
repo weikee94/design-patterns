@@ -479,6 +479,8 @@
     var name = lesson ? 'lesson' : (views[ui.route] && ui.route !== 'lesson' ? ui.route : 'home');
     var focus = document.activeElement, key = focus && main.contains(focus) ? (focus.id ? '#' + focus.id : focus.dataset.act ? '[data-act="' + focus.dataset.act + '"][data-v="' + focus.dataset.v + '"]' : '') : '';
     main.innerHTML = views[name](lesson);
+    var boot = document.getElementById('boot');
+    if (boot) boot.remove();
     if (key) { var again = main.querySelector(key); if (again && !again.disabled) again.focus({ preventScroll: true }); }
     if (lesson && (!ui.last || ui.last.id !== lesson.id || ui.last.step !== ui.step || ui.last.mode !== ui.mode)) {
       ui.last = { id: lesson.id, step: ui.step, mode: ui.mode };
