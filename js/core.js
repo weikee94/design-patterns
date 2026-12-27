@@ -12,6 +12,18 @@ PP.cats = {
   paint: { name: '画页面',     pro: '渲染', tip: '渲染模式',       color: '#8a4fc7' }
 };
 
+// 学习顺序：先学最常见、最好玩的
+PP.chapters = [
+  ['认识积木', ['factory', 'singleton', 'observer', 'strategy', 'adapter']],
+  ['包装与复用', ['decorator', 'proxy', 'module', 'inherit', 'prototype']],
+  ['指挥行动', ['command', 'state', 'chain', 'template', 'iterator']],
+  ['大场面', ['composite', 'mediator', 'flyweight']],
+  ['React 积木', ['container', 'hooks', 'hoc', 'render-props', 'provider', 'compound']],
+  ['Vue 积木', ['wrapper', 'transparent']],
+  ['跑得快', ['bundling', 'static-import', 'dynamic-import', 'on-visibility', 'route-split', 'hints']],
+  ['画页面', ['csr', 'ssg', 'ssr', 'isr', 'streaming']]
+];
+
 PP.add = function (cat, list) {
   list.forEach(function (l) { l.cat = cat; PP.lessons.push(l); });
 };

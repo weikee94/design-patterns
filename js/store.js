@@ -3,10 +3,10 @@ PP.store = (function () {
   var KEY = 'pattern-playground-v1';
   var listeners = [];
 
-  function sample() {
+  function fresh() {
     return {
-      v: 1, t: 0, current: 'demo',
-      students: [{ id: 'demo', name: '小明（示例）', done: { module: 1, factory: 1, singleton: 1 }, pro: { module: 1 }, best: null }],
+      v: 1, t: 0, current: 'me',
+      students: [{ id: 'me', name: '我', done: {}, pro: {}, best: null }],
       edits: {}, custom: []
     };
   }
@@ -21,7 +21,7 @@ PP.store = (function () {
       s.students.every(function (x) {
         // done 是启蒙模式进度，pro 是正常模式进度（旧备份里没有）
         return obj(x) && id(x.id) && typeof x.name === 'string' && obj(x.done) && (x.pro === undefined || obj(x.pro)) &&
-          score(x.best) && score(x.bestPro);
+          (x.review === undefined || obj(x.review)) && score(x.best) && score(x.bestPro) && score(x.bestCode);
       }) &&
       s.custom.every(function (x) {
         return obj(x) && id(x.id) && typeof x.name === 'string' && !!PP.cats[x.cat] && Array.isArray(x.story) &&
@@ -38,7 +38,7 @@ PP.store = (function () {
     }
   };
 
-  var state = local.load() || sample();
+  var state = local.load() || fresh();
   var loadedT = state.t;
   var cloudDoc = null, writing = false, dirty = false;
   var where = '进度保存在这台设备的浏览器里';
