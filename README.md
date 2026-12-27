@@ -1,5 +1,7 @@
 # design-patterns
 
+教学管理端“模式游乐园”在 [admin/](admin/README.md)。
+
 - [x] 工厂模式 
 - [x] 单例模式
 - [x] 原型模式
