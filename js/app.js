@@ -9,7 +9,7 @@
   var LAST_KEY = 'pattern-playground-last';
   var DAY = 86400000;
   var GAPS = [7, 14, 30]; // 学会后隔几天复习
-  var ui = { route: 'home', step: 0, cat: 'all', search: '', toy: null, pick: null, output: null, symptom: null, arena: null, confirm: null, studio: 'factory', present: false, note: '', mode: 'easy', chosen: false, reveal: false, graded: null, celebrate: null, resume: 0, last: null, critic: null };
+  var ui = { route: 'home', step: 0, cat: 'all', search: '', toy: null, pick: null, output: null, symptom: null, arena: null, confirm: null, studio: 'factory', present: false, note: '', mode: 'easy', chosen: false, reveal: false, graded: null, celebrate: null, resume: 0, last: null, critic: null, replay: false };
   try {
     var saved = localStorage.getItem(MODE_KEY);
     if (saved) { ui.chosen = true; ui.mode = saved === 'pro' ? 'pro' : 'easy'; }
@@ -184,11 +184,7 @@
     return '<div><h1>学设计模式，想听哪种讲法？</h1><p class="sub">AI 会写代码了，但用什么结构，还得你来定。</p></div><div class="two">' +
       choice('easy', '启蒙模式', '像听故事一样：小漫画，加上可以点的玩具。适合第一次接触，或想学会讲给别人。') +
       choice('pro', '正常模式', '问题、代码、取舍和自测。适合写过代码、想在项目里用对的人。') +
-      '</div><div class="panel tryit"><h3>三步上手</h3><ol>' +
-      '<li><strong>选讲法</strong><span>点上面任意一个，直接进第一课。</span></li>' +
-      '<li><strong>走五步</strong><span>跟着底部的“下一步”走，最后答一道题。</span></li>' +
-      '<li><strong>用起来</strong><span>照第三步里的清单在自己项目里试一次，过几天回来复习。</span></li></ol></div>' +
-      '<p class="sub">两种模式随时能切换。</p><div><button data-act="browse">先逛逛全部内容</button></div>';
+      '</div><p class="sub">每课五步，两种模式随时能切换。</p><div><button data-act="browse">先逛逛全部内容</button></div>';
   }
 
   var views = {
@@ -233,7 +229,7 @@
       var nextLink = next ? '<a class="btn primary grow" href="#lesson-' + esc(next.id) + '">' + (learned(st, l.id) ? '下一课：' : '先跳过，下一课：') + esc(next.name) + '</a>'
         : '<a class="btn primary grow" href="#home">回首页</a>';
 
-      return '<div class="row between"><a href="#home">← 首页</a><div class="row">' + who() +
+      return '<div class="row between"><a class="back" href="#home">← 首页</a><div class="row">' + who() +
         '<button data-act="mode" data-v="' + other() + '">换' + MODES[other()].name + '模式</button>' +
         '<button data-act="present" aria-pressed="' + ui.present + '">投屏</button></div></div>' +
         '<div class="title">' + (isPro() ? '' : '<span class="pic" aria-hidden="true">' + esc(l.pic) + '</span>') + '<div><h1>' + esc(l.name) + '</h1><p class="sub">' + esc(l.en || '') + ' · ' + PP.cats[l.cat].tip + '</p></div></div>' +
@@ -507,6 +503,16 @@
       b.setAttribute('aria-pressed', String(b.dataset.mode === ui.mode));
     });
     document.getElementById('where').textContent = store.where();
+    document.body.classList.toggle('welcome', name === 'home' && !ui.chosen);
+    guide(name);
+  }
+  // 新手引导只在课程页和首页出现
+  function guide(name) {
+    if ((location.hash.slice(1) || 'home') !== ui.route) return; // 马上要换页，等下一次
+    var page = name === 'lesson' ? 'lesson' : name === 'home' && ui.chosen ? 'home' : null;
+    if (!page || ui.present) return PP.tour.close();
+    PP.tour.show(page, ui.replay);
+    ui.replay = false;
   }
 
   function go() {
@@ -675,7 +681,7 @@
     document.getElementById('grid').innerHTML = grid();
   });
   document.addEventListener('keydown', function (e) {
-    if (ui.route.indexOf('lesson-') !== 0 || e.altKey || e.ctrlKey || e.metaKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    if (ui.route.indexOf('lesson-') !== 0 || document.querySelector('dialog[open]') || e.altKey || e.ctrlKey || e.metaKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
     if (e.key === 'ArrowRight') { actions.step(ui.step + 1); render(); }
     else if (e.key === 'ArrowLeft') { actions.step(ui.step - 1); render(); }
     else if (e.key === 'Escape' && ui.present) { ui.present = false; render(); }
@@ -683,6 +689,12 @@
   document.getElementById('modes').addEventListener('click', function (e) {
     var b = e.target.closest('button');
     if (b) { setMode(b.dataset.mode); render(); }
+  });
+  document.getElementById('help').addEventListener('click', function () {
+    ui.replay = true; ui.present = false;
+    if (ui.route.indexOf('lesson-') === 0 || ui.route === 'home') return render();
+    ui.chosen = true;
+    location.hash = 'home';
   });
   window.addEventListener('hashchange', go);
   store.subscribe(function (dataChanged) {

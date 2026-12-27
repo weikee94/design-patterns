@@ -16,13 +16,23 @@ const assert = require('assert');
 
   // 第一次打开：选讲法，直接进第一课
   assert.strictEqual(await page.locator('.choice').count(), 2);
-  assert.strictEqual(await page.locator('.tryit li').count(), 3, '首次打开应有三步上手');
   await page.click('.choice[data-v="easy"]');
   await page.waitForSelector('.steps');
   assert.ok(page.url().endsWith('#lesson-factory'));
+  // 第一次上课有引导，走完四步
+  for (let i = 0; i < 3; i++) await page.click('.tour-next');
+  assert.ok((await page.textContent('.tourcard')).includes('首页记着'));
+  await page.keyboard.press('ArrowRight'); // 引导开着时方向键不翻步骤
+  assert.strictEqual(await page.getAttribute('.steps [data-v="0"]', 'aria-pressed'), 'true');
+  await page.click('.tour-next');
+  assert.strictEqual(await page.locator('dialog.tour').count(), 0);
   // 走到一半回首页，能接着学
   await page.click('.actions [data-v="1"]');
   await page.click('a[href="#home"] >> nth=0');
+  // 第一次到首页也有引导，可以跳过
+  await page.waitForSelector('dialog.tour');
+  await page.click('.tour-skip');
+  assert.strictEqual(await page.locator('dialog.tour').count(), 0);
   assert.ok((await page.textContent('.hero')).includes('接着学'));
   assert.strictEqual(await page.locator('main > .panel .tile.now').count(), 1, '首页应显示当前关卡');
   await page.click('.hero button');
@@ -216,6 +226,25 @@ const assert = require('assert');
   assert.ok((await page.textContent('h1')).includes('复习完成'));
   await page.click('main a[href="#home"]');
   assert.strictEqual(await page.locator('.due').count(), 0);
+
+  // “怎么用”可以重看；手机上每一步的说明都要在屏幕内
+  for (const [from, steps] of [['lesson-factory', 4], ['home', 3], ['library', 3]]) {
+    await page.goto(url + '#' + from);
+    await page.reload();
+    assert.strictEqual(await page.locator('dialog.tour').count(), 0, '看过的引导不应自动再出现');
+    await page.click('#help');
+    await page.waitForSelector('dialog.tour');
+    for (let i = 1; i <= steps; i++) {
+      assert.ok((await page.textContent('.tourcard small')).includes(`${i} / ${steps}`), from);
+      const c = await page.locator('.tourcard').boundingBox();
+      const s = await page.locator('.spot').boundingBox();
+      assert.ok(c.x >= 0 && c.y >= 0 && c.x + c.width <= 390 && c.y + c.height <= 800, from + ' 说明超出屏幕');
+      assert.ok(c.y >= s.y + s.height || c.y + c.height <= s.y, from + ' 说明挡住了目标 ' + i);
+      assert.strictEqual(await page.locator('.tour-skip').isVisible(), i < steps, '最后一步不显示跳过');
+      await page.click('.tour-next');
+    }
+    assert.strictEqual(await page.locator('dialog.tour').count(), 0);
+  }
 
   // 手机上课时“下一步”固定在屏幕底部
   await page.goto(url + '#lesson-factory');
