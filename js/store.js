@@ -21,7 +21,7 @@ PP.store = (function () {
       s.students.every(function (x) {
         // done 是启蒙模式进度，pro 是正常模式进度（旧备份里没有）
         return obj(x) && id(x.id) && typeof x.name === 'string' && obj(x.done) && (x.pro === undefined || obj(x.pro)) &&
-          score(x.best) && score(x.bestPro);
+          (x.review === undefined || obj(x.review)) && score(x.best) && score(x.bestPro) && score(x.bestCode);
       }) &&
       s.custom.every(function (x) {
         return obj(x) && id(x.id) && typeof x.name === 'string' && !!PP.cats[x.cat] && Array.isArray(x.story) &&

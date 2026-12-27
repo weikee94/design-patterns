@@ -7,7 +7,9 @@
   var NAV = ['home', 'library', 'clinic', 'quiz', 'students'];
   var MODE_KEY = 'pattern-playground-mode';
   var LAST_KEY = 'pattern-playground-last';
-  var ui = { route: 'home', step: 0, cat: 'all', search: '', toy: null, pick: null, output: null, symptom: null, arena: null, confirm: null, studio: 'factory', present: false, note: '', mode: 'easy', chosen: false, reveal: false, graded: null, celebrate: null, resume: 0, last: null };
+  var DAY = 86400000;
+  var GAPS = [7, 14, 30]; // 学会后隔几天复习
+  var ui = { route: 'home', step: 0, cat: 'all', search: '', toy: null, pick: null, output: null, symptom: null, arena: null, confirm: null, studio: 'factory', present: false, note: '', mode: 'easy', chosen: false, reveal: false, graded: null, celebrate: null, resume: 0, last: null, critic: null };
   try {
     var saved = localStorage.getItem(MODE_KEY);
     if (saved) { ui.chosen = true; ui.mode = saved === 'pro' ? 'pro' : 'easy'; }
@@ -35,14 +37,16 @@
     var changed = mode !== ui.mode;
     ui.mode = mode; ui.chosen = true;
     remember(MODE_KEY, mode);
-    if (changed) { resetLesson(); ui.arena = null; ui.present = false; }
+    if (changed) { resetLesson(); ui.arena = null; ui.critic = null; ui.present = false; }
   }
 
   // ---------- 数据 ----------
   function lessons(includeHidden) {
     var s = store.get();
     var all = PP.lessons.map(function (l) {
-      var copy = Object.assign({}, l, PP.deep[l.id]), e = s.edits[l.id] || {};
+      var copy = Object.assign({}, l, PP.deep[l.id]), e = s.edits[l.id] || {}, plain = PP.easy[l.id];
+      if (plain) ['why', 'limit', 'real', 'daily', 'kidAi', 'stop'].forEach(function (k, i) { copy[k] = plain[i]; });
+      copy.kidCase = PP.easyCases[l.id];
       ['one', 'play', 'note'].forEach(function (k) { if (typeof e[k] === 'string') copy[k] = e[k]; });
       copy.hidden = e.hidden === true;
       return copy;
@@ -80,6 +84,26 @@
     store.update(function () {
       if (!st[key]) st[key] = {};
       if (on) st[key][id] = Date.now(); else delete st[key][id];
+      if (st.review) delete st.review[ui.mode + ':' + id]; // 重新学或取消，复习从头算
+    });
+  }
+  // 到期该复习的课：学会后第 7 天，再过 14 天、30 天，共三次
+  function due(st) {
+    var key = isPro() ? 'pro' : 'done';
+    if (!st) return [];
+    return path().filter(function (l) {
+      if (!learned(st, l.id) || !(isPro() ? l.pain : l.case)) return false;
+      var r = (st.review && st.review[ui.mode + ':' + l.id]) || { n: 0, t: st[key][l.id] };
+      return r.n < GAPS.length && Date.now() - r.t >= GAPS[r.n] * DAY;
+    });
+  }
+  function reviewed(id, right) {
+    var st = student(), name = ui.mode + ':' + id;
+    store.update(function () {
+      if (!st.review) st.review = {};
+      var n = st.review[name] ? st.review[name].n : 0;
+      // 答错的话明天再来
+      st.review[name] = right ? { n: n + 1, t: Date.now() } : { n: 0, t: Date.now() - (GAPS[0] - 1) * DAY };
     });
   }
   function finish(id) { setDone(id, true); ui.celebrate = id; }
@@ -180,6 +204,7 @@
           '<div><p class="sub">' + (last ? '接着学 · 停在“' + MODES[ui.mode].steps[ui.last.step] + '”' : count ? '下一课' : '从这里开始') + '</p><h2>' + esc(hero.name) + '</h2><p>' + esc((isPro() && hero.intent) || hero.one) + '</p>' +
           '<button class="primary big" data-act="resume" data-v="' + esc(hero.id) + '">' + (last ? '继续' : '开始') + '</button></div></div>'
           : '<div class="panel"><h2>' + MODES[ui.mode].name + '模式全部学完了</h2><p>换个模式，再走一遍会有新收获。</p><div><button class="primary" data-act="mode" data-v="' + other() + '">换' + MODES[other()].name + '模式</button></div></div>') +
+        (due(st).length ? '<div class="panel due"><div class="row between"><h2>该复习了：' + due(st).length + ' 课</h2><button class="primary" data-act="review">花两分钟复习</button></div><p class="sub">隔几天再想一次，记得才牢。</p></div>' : '') +
         (chapter ? '<div class="panel"><div class="row between"><h2>第 ' + chapter.no + ' 关 · ' + esc(chapter.name) + '</h2><span class="sub">' + countDone(st, chapter.lessons) + ' / ' + chapter.lessons.length + '</span></div>' +
           bar(countDone(st, chapter.lessons), chapter.lessons.length, chapter.name) + tiles(chapter.lessons, hero.id) + '</div>' : '') +
         '<div class="panel"><h2>' + (isPro() ? count + ' / ' + all.length + ' 课' : '已搭 ' + count + ' / ' + all.length + ' 块') + '</h2>' + (isPro() ? '' : tower(st)) +
@@ -233,16 +258,19 @@
     },
 
     quiz: function () {
+      if (ui.critic) return criticView();
       var a = ui.arena;
       if (!a) {
         return (isPro() ? '<h1>测验</h1><p class="sub">8 道工程问题：读一个现象，选最合适的模式。</p>'
           : '<h1>闯关测验</h1><p class="sub">8 道情景题：听一个麻烦，选一块积木。</p>') + who() +
-          '<div class="row"><button class="primary big" data-act="arena" data-v="core">考设计模式</button><button class="big" data-act="arena" data-v="all">全部混合考</button></div>';
+          '<div class="row"><button class="primary big" data-act="arena" data-v="core">考设计模式</button><button class="big" data-act="arena" data-v="all">全部混合考</button></div>' +
+          '<div class="panel"><h2>代码评审</h2><p class="sub">读一段代码，决定该用什么模式，或者根本不用改。共 ' + PP.reviews.length + ' 题。' +
+          (student() && student().bestCode ? '上次 ' + student().bestCode.score + ' / ' + student().bestCode.total + '。' : '') + '</p><div><button class="primary" data-act="critic">开始评审</button></div></div>';
       }
       if (a.i >= a.ids.length) {
-        return '<h1>' + (isPro() ? '测验结束' : '闯关结束') + '</h1><div class="panel"><h2>' + a.score + ' / ' + a.ids.length + '</h2>' + (isPro() ? '' : '<p class="pic" aria-hidden="true">' + '⭐'.repeat(Math.max(1, Math.round(a.score / a.ids.length * 3))) + '</p>') +
+        return '<h1>' + (a.kind === 'review' ? '复习完成' : isPro() ? '测验结束' : '闯关结束') + '</h1><div class="panel"><h2>' + a.score + ' / ' + a.ids.length + '</h2>' + (isPro() ? '' : '<p class="pic" aria-hidden="true">' + '⭐'.repeat(Math.max(1, Math.round(a.score / a.ids.length * 3))) + '</p>') +
           (a.wrong.length ? '<p>再看一看这几课：</p><div class="grid">' + a.wrong.map(find).filter(Boolean).map(card).join('') + '</div>' : '<p>全部答对。</p>') +
-          '<div><button class="primary" data-act="arena-end">再来一次</button></div></div>';
+          (a.kind === 'review' ? '<div><a class="btn primary" href="#home">回首页</a></div></div>' : '<div><button class="primary" data-act="arena-end">再来一次</button></div></div>');
       }
       var l = find(a.ids[a.i]);
       if (!l) { ui.arena = null; return views.quiz(); }
@@ -316,6 +344,39 @@
     return '<div><button class="quiet" data-act="done" data-v="' + esc(l.id) + '">' + (learned(st, l.id) ? '已学会，点这里取消' : '早就会了，直接标记') + '</button></div>';
   }
 
+  function criticView() {
+    var c = ui.critic;
+    if (c.i >= PP.reviews.length) {
+      return '<h1>评审结束</h1><div class="panel"><h2>' + c.score + ' / ' + PP.reviews.length + '</h2><p>能说出“这里不用改”，和认得模式一样重要。</p><div><button class="primary" data-act="critic-end">返回</button></div></div>';
+    }
+    var r = PP.reviews[c.i];
+    var label = function (id) { return id === 'none' ? '不用改，现在这样就好' : (find(id) || { name: id }).name; };
+    return '<div class="row between"><h1>评审 ' + (c.i + 1) + ' / ' + PP.reviews.length + '</h1><button data-act="critic-end">退出</button></div>' +
+      bar(c.i + (c.pick ? 1 : 0), PP.reviews.length, '评审') +
+      '<pre><code>' + esc(r.code) + '</code></pre><div class="panel"><p class="sub">你会怎么建议？</p><div class="options">' + r.options.map(function (id) {
+        var cls = !c.pick ? '' : id === r.answer ? 'right' : id === c.pick ? 'wrong' : '';
+        return '<button class="' + cls + '" data-act="critic-pick" data-v="' + id + '"' + (c.pick ? ' disabled' : '') + '>' + esc(label(id)) + (cls === 'right' ? '（正确）' : cls === 'wrong' ? '（你选的）' : '') + '</button>';
+      }).join('') + '</div>' +
+      (c.pick ? '<p class="say" role="status">' + (c.pick === r.answer ? '判断对了。' : '再想想。') + ' ' + esc(r.why) + '</p>' +
+        (r.answer !== 'none' ? '<p><a href="#lesson-' + r.answer + '">去看“' + esc(label(r.answer)) + '”这一课</a></p>' : '') : '') + '</div>' +
+      (c.pick ? '<div class="actions"><button class="primary grow" data-act="critic-next">' + (c.i + 1 === PP.reviews.length ? '看结果' : '下一题') + '</button></div>' : '');
+  }
+
+  function codeBlock(l) {
+    if (!l.code) return '<p class="sub">这一课还没有示例代码。</p>';
+    return '<pre><code>' + esc(source(l.code)) + '</code></pre>' +
+      (typeof l.code === 'function' ? '<div><button class="toybtn" data-act="run" data-v="' + esc(l.id) + '">运行看看</button></div>' +
+        (ui.output != null ? '<pre class="out" role="status">' + esc(ui.output) + '</pre>' : '') : '') +
+      (l.fix ? '<p class="sub">笔记订正：' + esc(l.fix) + '</p>' : '') +
+      (l.issue ? '<p class="sub">原始笔记：<a href="https://github.com/weikee94/design-patterns/issues/' + Number(l.issue) + '" target="_blank" rel="noopener">Issue ' + Number(l.issue) + '</a></p>' : '');
+  }
+  function note(title, text) { return '<div class="panel"><h3>' + title + '</h3><p>' + esc(text) + '</p></div>'; }
+  // 工程说法：启蒙模式里收起来，想看再点开
+  function engineering(l) {
+    return '<div class="two">' + note('平时写代码', l.use) + note('AI 时代', l.ai) + note('什么时候别用', l.avoid) +
+      '<div class="panel"><h3>对 AI 这样说</h3><textarea id="prompt" rows="3" readonly aria-label="给 AI 的提示语">' + esc(l.say) + '</textarea><div><button data-act="copy" data-from="prompt">复制</button></div></div></div>';
+  }
+
   function missing() {
     return '<div class="panel"><p>这一课还没有正常模式的内容。</p><div><button data-act="mode" data-v="easy">换启蒙模式</button></div></div>';
   }
@@ -331,7 +392,7 @@
         return '<li><strong>' + esc(r[0]) + '</strong><span>' + esc(r[1]) + '</span></li>';
       }).join('') + '</ol></div>';
     },
-    function (l) { return '<h3>改之后</h3>' + stepView[2](l); },
+    function (l) { return '<h3>改之后</h3>' + codeBlock(l); },
     function (l) {
       if (!l.pros) return missing();
       var related = (l.vs || []).map(function (v) {
@@ -355,19 +416,21 @@
   ];
 
   function question(l, picked, act, count) {
-    var text = isPro() ? l.pain : l.case || l.one;
+    var text = isPro() ? l.pain : l.kidCase || l.case || l.one;
     return '<div class="panel"><h2>' + esc(text) + '</h2><p class="sub">' + (isPro() ? '哪个模式最合适？' : '哪块积木能帮忙？') + '</p><div class="options">' +
       options(l, count).map(function (o) {
         var cls = !picked ? '' : o.id === l.id ? 'right' : o.id === picked ? 'wrong' : '';
         return '<button class="' + cls + '" data-act="' + act + '" data-v="' + esc(o.id) + '"' + (picked ? ' disabled' : '') + '>' + (isPro() ? '' : esc(o.pic) + ' ') + esc(o.name) + (cls === 'right' ? '（正确）' : cls === 'wrong' ? '（你选的）' : '') + '</button>';
       }).join('') + '</div>' +
-      (picked ? '<p class="say" role="status">' + (picked === l.id ? '答对了！' : '差一点。') + ' ' + esc((isPro() && l.intent) || l.one) + '</p>' : '') + '</div>';
+      (picked ? '<p class="say" role="status">' + (picked === l.id ? '答对了！' : '差一点。') + ' ' + esc((isPro() && l.intent) || l.one) + '</p>' + (!isPro() && l.kidCase && l.case ? '<p class="sub">写代码时长这样：' + esc(l.case) + '</p>' : '') : '') + '</div>';
   }
 
   var stepView = [
     function (l) {
-      return '<div class="comic">' + (l.story || []).map(function (t, i) { return '<div class="frame"><b>' + (i + 1) + '</b>' + esc(t) + '</div>'; }).join('') + '</div>' +
-        (l.note ? '<div class="panel"><h3>老师备注</h3><p>' + esc(l.note) + '</p></div>' : '');
+      return (l.why ? note('没有它会怎样', l.why) : '') +
+        '<div class="comic">' + (l.story || []).map(function (t, i) { return '<div class="frame"><b>' + (i + 1) + '</b>' + esc(t) + '</div>'; }).join('') + '</div>' +
+        (l.limit ? '<div class="panel limit"><h3>但它不像的地方</h3><p>' + esc(l.limit) + '</p></div>' : '') +
+        (l.note ? note('老师备注', l.note) : '');
     },
     function (l) {
       var body = '';
@@ -382,23 +445,18 @@
           return '<button class="toybtn" data-act="toy" data-v="' + i + '">' + esc(a[0]) + '</button>';
         }).join('') + '</div></div>';
       }
-      return body + '<div class="two"><div class="panel"><h3>没有电脑也能玩</h3><p>' + esc(l.play || '让学员用自己的话，把故事讲给别人听。') + '</p></div>' +
-        (l.map ? '<div class="panel table"><h3>对号入座</h3><table><thead><tr><th>故事里</th><th>代码里</th></tr></thead><tbody>' +
-          l.map.map(function (m) { return '<tr><td>' + esc(m[0]) + '</td><td>' + esc(m[1]) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '') + '</div>';
+      return body + note('没有电脑也能玩', l.play || '让学员用自己的话，把故事讲给别人听。');
     },
     function (l) {
-      if (!l.code) return '<p class="sub">这一课还没有示例代码。</p>';
-      return '<pre><code>' + esc(source(l.code)) + '</code></pre>' +
-        (typeof l.code === 'function' ? '<div><button class="toybtn" data-act="run" data-v="' + esc(l.id) + '">运行看看</button></div>' +
-          (ui.output != null ? '<pre class="out" role="status">' + esc(ui.output) + '</pre>' : '') : '') +
-        (l.fix ? '<p class="sub">笔记订正：' + esc(l.fix) + '</p>' : '') +
-        (l.issue ? '<p class="sub">原始笔记：<a href="https://github.com/weikee94/design-patterns/issues/' + Number(l.issue) + '" target="_blank" rel="noopener">Issue ' + Number(l.issue) + '</a></p>' : '');
+      return (l.real ? '<div class="panel"><h3>那它实际上是</h3><p>' + esc(l.real) + '</p>' +
+        (l.map ? '<div class="table"><table><thead><tr><th>故事里</th><th>代码里</th></tr></thead><tbody>' +
+          l.map.map(function (m) { return '<tr><td>' + esc(m[0]) + '</td><td>' + esc(m[1]) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '') + '</div>' : '') + codeBlock(l);
     },
     function (l) {
-      if (!l.use) return '<p class="sub">这一课还没有补充应用场景。</p>';
-      return '<div class="two"><div class="panel"><h3>平时写代码</h3><p>' + esc(l.use) + '</p></div><div class="panel"><h3>AI 时代</h3><p>' + esc(l.ai) + '</p></div>' +
-        '<div class="panel"><h3>什么时候别用</h3><p>' + esc(l.avoid) + '</p></div>' +
-        '<div class="panel"><h3>对 AI 这样说</h3><textarea id="prompt" rows="3" readonly aria-label="给 AI 的提示语">' + esc(l.say) + '</textarea><div><button data-act="copy" data-from="prompt">复制</button></div></div></div>';
+      if (!l.daily) return l.use ? engineering(l) : '<p class="sub">这一课还没有补充应用场景。</p>';
+      return '<div class="comic">' + [['生活里哪里有', l.daily], ['有了 AI 以后', l.kidAi], ['什么时候别用', l.stop]].map(function (x) {
+        return '<div class="frame"><h3>' + x[0] + '</h3>' + esc(x[1]) + '</div>';
+      }).join('') + '</div><details class="panel"><summary><span>换成写代码的人的说法</span></summary>' + engineering(l) + '</details>';
     },
     function (l) {
       if (!l.case) return '<p class="sub">这一课还没有情景题。</p>';
@@ -492,11 +550,28 @@
       var a = ui.arena, id = a.ids[a.i];
       a.pick = v;
       if (v === id) a.score++; else a.wrong.push(id);
+      if (a.kind === 'review') reviewed(id, v === id);
     },
+    review: function () {
+      var ids = due(student()).slice(0, 5).map(function (l) { return l.id; });
+      if (!ids.length) return;
+      ui.critic = null;
+      ui.arena = { kind: 'review', ids: ids, i: 0, score: 0, pick: null, wrong: [] };
+      location.hash = 'quiz';
+    },
+    critic: function () { ui.arena = null; ui.critic = { i: 0, score: 0, pick: null }; window.scrollTo(0, 0); },
+    'critic-pick': function (v) { ui.critic.pick = v; if (v === PP.reviews[ui.critic.i].answer) ui.critic.score++; },
+    'critic-next': function () {
+      var c = ui.critic, st = student();
+      c.i++; c.pick = null;
+      if (c.i >= PP.reviews.length && st) store.update(function () { st.bestCode = { score: c.score, total: PP.reviews.length }; });
+      window.scrollTo(0, 0);
+    },
+    'critic-end': function () { ui.critic = null; },
     'arena-next': function () {
       var a = ui.arena, st = student();
       a.i++; a.pick = null;
-      if (a.i >= a.ids.length && st) store.update(function () { st[isPro() ? 'bestPro' : 'best'] = { score: a.score, total: a.ids.length }; });
+      if (a.i >= a.ids.length && st && a.kind !== 'review') store.update(function () { st[isPro() ? 'bestPro' : 'best'] = { score: a.score, total: a.ids.length }; });
       window.scrollTo(0, 0);
     },
     'arena-end': function () { ui.arena = null; },

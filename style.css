@@ -121,6 +121,12 @@ body.present pre { font-size: 1.05rem; }
 .choice span { color: var(--muted); font-weight: 400; }
 .choice em { font-style: normal; font-weight: 700; color: var(--accent); margin-top: auto; }
 
+.limit { border-style: dashed; border-width: 2px; }
+.due { border: 2px solid var(--accent); }
+.frame h3 { color: var(--accent); margin-bottom: 6px; }
+details.panel { border-top: 1px solid var(--line); padding-top: 20px; }
+details.panel > .two { padding-top: 8px; }
+
 /* 首页 */
 .hero { display: flex; gap: 20px; align-items: center; background: var(--surface); border: 2px solid var(--c); border-bottom-width: 8px; border-radius: 18px; padding: 24px; }
 .hero > div { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; min-width: 0; }

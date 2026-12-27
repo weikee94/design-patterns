@@ -37,6 +37,23 @@ const assert = require('assert');
   const unknown = await page.evaluate(() => PP.symptoms.flatMap((s) => s.to).filter((id) => !PP.lessons.some((l) => l.id === id)));
   assert.deepStrictEqual(unknown, [], '门诊指向了不存在的课');
 
+  // 启蒙模式：内容齐全，比喻层不许出现术语；评审题指向正确
+  const plainProblems = await page.evaluate(() => {
+    const jargon = /LLM|鉴权|限流|缓存|Hook|props|import|API|Agent|实例|接口|组件|渲染|中间件|函数|对象|内存|服务器|模型/;
+    return PP.lessons.flatMap((l) => {
+      const e = PP.easy[l.id];
+      if (!e || e.length !== 6 || e.some((x) => !x)) return [l.id + ' 启蒙内容不全'];
+      const [why, limit, , daily, ai, stop] = e;
+      const kid = PP.easyCases[l.id];
+      if (!kid) return [l.id + ' 缺生活情景题'];
+      return [why, limit, daily, ai, stop, kid, l.one, ...l.story].filter((t) => jargon.test(t)).map((t) => l.id + ' 有术语: ' + t);
+    });
+  });
+  assert.deepStrictEqual(plainProblems, []);
+  const badReview = await page.evaluate(() => PP.reviews.filter((r) => !r.options.includes(r.answer) || !r.options.includes('none') ||
+    r.options.some((id) => id !== 'none' && !PP.lessons.some((l) => l.id === id))).length);
+  assert.strictEqual(badReview, 0, '评审题选项有误');
+
   const outputs = {};
   for (const l of lessons) {
     assert.deepStrictEqual(l.missing, [], l.id + ' 缺字段');
@@ -158,6 +175,33 @@ const assert = require('assert');
       assert.ok(over <= 0, '正常模式 ' + hash + ' 横向溢出 ' + over);
     }
   }
+
+  // 代码评审：全部答完能记成绩
+  await page.click('#modes [data-mode="easy"]');
+  await page.goto(url + '#quiz');
+  await page.click('[data-act="critic"]');
+  const answers = await page.evaluate(() => PP.reviews.map((r) => r.answer));
+  for (const a of answers) {
+    await page.click(`[data-act="critic-pick"][data-v="${a}"]`);
+    assert.ok((await page.textContent('main')).includes('判断对了'));
+    await page.click('[data-act="critic-next"]');
+  }
+  assert.ok((await page.textContent('main')).includes(`${answers.length} / ${answers.length}`));
+
+  // 间隔复习：学会 8 天后提醒，答对后不再提醒
+  await page.evaluate(() => {
+    localStorage.setItem('pattern-playground-v1', JSON.stringify({ v: 1, t: Date.now(), current: 'me', edits: {}, custom: [],
+      students: [{ id: 'me', name: '我', done: { factory: Date.now() - 8 * 86400000, proxy: Date.now() - 2 * 86400000 }, pro: {}, best: null }] }));
+  });
+  await page.goto(url + '#home');
+  await page.reload();
+  assert.ok((await page.textContent('.due')).includes('1 课'));
+  await page.click('[data-act="review"]');
+  await page.click('[data-act="arena-pick"][data-v="factory"]');
+  await page.click('[data-act="arena-next"]');
+  assert.ok((await page.textContent('h1')).includes('复习完成'));
+  await page.click('main a[href="#home"]');
+  assert.strictEqual(await page.locator('.due').count(), 0);
 
   // 手机上课时“下一步”固定在屏幕底部
   await page.goto(url + '#lesson-factory');
