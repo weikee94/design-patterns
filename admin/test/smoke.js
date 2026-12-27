@@ -1,0 +1,102 @@
+// 冒烟测试：走一遍每节课、每个玩具按钮、每段可运行代码，以及管理功能。
+// 运行：node admin/test/smoke.js   （需要 playwright）
+const { chromium } = require('playwright');
+const path = require('path');
+const assert = require('assert');
+
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
+  await page.route(/^https:/, (r) => r.abort()); // 不依赖外网字体
+  const url = 'file://' + path.join(__dirname, '..', 'index.html');
+  await page.goto(url);
+
+  const lessons = await page.evaluate(() => PP.lessons.map((l) => ({
+    id: l.id, name: l.name, cat: l.cat, case: l.case, acts: l.toy.acts.length, runnable: typeof l.code === 'function',
+    missing: ['pic', 'name', 'en', 'one', 'story', 'play', 'toy', 'map', 'code', 'use', 'ai', 'avoid', 'say', 'case'].filter((k) => !l[k])
+  })));
+  assert.strictEqual(new Set(lessons.map((l) => l.id)).size, lessons.length, '课程 id 重复');
+  const unknown = await page.evaluate(() => PP.symptoms.flatMap((s) => s.to).filter((id) => !PP.lessons.some((l) => l.id === id)));
+  assert.deepStrictEqual(unknown, [], '门诊指向了不存在的课');
+
+  const outputs = {};
+  for (const l of lessons) {
+    assert.deepStrictEqual(l.missing, [], l.id + ' 缺字段');
+    await page.goto(url + '#lesson-' + l.id);
+    assert.ok((await page.textContent('h1')).includes(l.name), l.id);
+    await page.click('.steps [data-v="1"]');
+    for (let i = 0; i < l.acts; i++) await page.click(`[data-act="toy"][data-v="${i}"]`);
+    await page.click('.steps [data-v="2"]');
+    if (l.runnable) {
+      await page.click('[data-act="run"]');
+      outputs[l.id] = await page.textContent('pre.out');
+      assert.ok(outputs[l.id] && !/出错了|undefined/.test(outputs[l.id]), l.id + ' 运行结果异常: ' + outputs[l.id]);
+    }
+    await page.click('.steps [data-v="3"]');
+    await page.click('.steps [data-v="4"]');
+    assert.strictEqual(await page.locator('.options button').count(), 3, l.id);
+    await page.click(`[data-act="pick"][data-v="${l.id}"]`);
+    assert.strictEqual(await page.locator('button.right').count(), 1, l.id);
+  }
+  console.log(Object.entries(outputs).map(([k, v]) => `${k}: ${v.replace(/\n/g, ' | ')}`).join('\n'));
+
+  // 答对后记进度
+  await page.goto(url + '#home');
+  assert.ok((await page.textContent('main')).includes(`${lessons.length} / ${lessons.length} 块`));
+
+  // 学员：添加（含特殊字符）、删除要点两次
+  await page.goto(url + '#students');
+  await page.fill('#name', '<b>小红</b>');
+  await page.click('form[data-form="student"] button');
+  assert.strictEqual(await page.locator('td b').count(), 0, '名字没有转义');
+  assert.strictEqual(await page.locator('tbody tr').count(), 2);
+
+  // 闯关 8 题
+  await page.goto(url + '#quiz');
+  await page.click('[data-act="arena"][data-v="all"]');
+  for (let i = 0; i < 8; i++) {
+    await page.locator('.options button').first().click();
+    await page.click('[data-act="arena-next"]');
+  }
+  assert.ok((await page.textContent('h1')).includes('闯关结束'));
+
+  await page.goto(url + '#students');
+  const del = page.locator('[data-act="del-student"]').last();
+  await del.click();
+  assert.strictEqual(await page.locator('tbody tr').count(), 2);
+  await page.locator('[data-act="del-student"]').last().click();
+  assert.strictEqual(await page.locator('tbody tr').count(), 1);
+
+  // 备课室：修改、新增、刷新后仍在；坏备份被拒绝
+  await page.goto(url + '#studio');
+  await page.fill('#e-one', '改过的比喻');
+  await page.click('form[data-form="edit"] button.primary');
+  await page.fill('#n-name', '我的新课');
+  await page.fill('#n-one', '一句话');
+  await page.click('form[data-form="new"] button');
+  await page.fill('#restore', '{"v":1,"t":1,"students":[],"edits":{},"custom":[{"id":"\\"><img>","name":"x","cat":"act","story":[]}]}');
+  await page.click('form[data-form="restore"] button');
+  assert.ok((await page.textContent('main')).includes('不是有效的备份'));
+  await page.reload();
+  await page.goto(url + '#library');
+  const text = await page.textContent('main');
+  assert.ok(text.includes('改过的比喻') && text.includes('我的新课'));
+  await page.fill('#search', '遥控器');
+  assert.strictEqual(await page.locator('#grid .brick').count(), 1);
+
+  // 手机宽度不能横向滚动
+  await page.setViewportSize({ width: 390, height: 800 });
+  for (const hash of ['home', 'library', 'clinic', 'quiz', 'students', 'studio', 'lesson-isr', 'lesson-hoc']) {
+    await page.goto(url + '#' + hash);
+    if (hash.startsWith('lesson')) await page.click('.steps [data-v="2"]');
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    assert.ok(over <= 0, hash + ' 横向溢出 ' + over);
+  }
+
+  assert.deepStrictEqual(errors, []);
+  console.log('通过：' + lessons.length + ' 课');
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
