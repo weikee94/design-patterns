@@ -176,6 +176,12 @@ const assert = require('assert');
     }
   }
 
+  // 字体服务器没有响应时，页面也要能显示
+  const slow = await browser.newPage();
+  await slow.route(/^https:/, () => {}); // 一直不回应
+  await slow.goto(url, { waitUntil: 'commit' });
+  await slow.waitForFunction(() => performance.getEntriesByName('first-contentful-paint').length > 0, null, { timeout: 5000 });
+
   // 代码评审：全部答完能记成绩
   await page.click('#modes [data-mode="easy"]');
   await page.goto(url + '#quiz');
