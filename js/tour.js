@@ -64,7 +64,7 @@
     card.querySelector('h2').textContent = step[1];
     card.querySelector('p').textContent = text;
     card.querySelector('.tour-next').textContent = last ? '知道了' : '下一个';
-    card.querySelector('.tour-skip').hidden = last;
+    card.querySelector('.tour-skip').style.visibility = last ? 'hidden' : ''; // 占位保留，按钮不挪动
     target(step[0]).scrollIntoView({ block: 'nearest' });
     place();
     card.querySelector('.tour-next').focus({ preventScroll: true });

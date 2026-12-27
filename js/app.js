@@ -7,13 +7,15 @@
   var NAV = ['home', 'library', 'clinic', 'quiz', 'students'];
   var MODE_KEY = 'pattern-playground-mode';
   var LAST_KEY = 'pattern-playground-last';
+  var DRAFT_KEY = 'pattern-playground-drafts';
   var DAY = 86400000;
   var GAPS = [7, 14, 30]; // 学会后隔几天复习
-  var ui = { route: 'home', step: 0, cat: 'all', search: '', toy: null, pick: null, output: null, symptom: null, arena: null, confirm: null, studio: 'factory', present: false, note: '', mode: 'easy', chosen: false, reveal: false, graded: null, celebrate: null, resume: 0, last: null, critic: null, replay: false };
+  var ui = { route: 'home', step: 0, cat: 'all', search: '', toy: null, pick: null, drafts: {}, symptom: null, arena: null, confirm: null, studio: 'factory', present: false, note: '', mode: 'easy', chosen: false, reveal: false, graded: null, celebrate: null, resume: 0, last: null, critic: null, replay: false };
   try {
     var saved = localStorage.getItem(MODE_KEY);
     if (saved) { ui.chosen = true; ui.mode = saved === 'pro' ? 'pro' : 'easy'; }
     ui.last = JSON.parse(localStorage.getItem(LAST_KEY));
+    ui.drafts = Object.assign({}, JSON.parse(localStorage.getItem(DRAFT_KEY)));
   } catch (e) { /* 记不住就用默认 */ }
   var main = document.getElementById('main');
 
@@ -30,7 +32,7 @@
     try { localStorage.setItem(key, value); } catch (e) { /* 记不住也能用 */ }
   }
   function resetLesson() {
-    ui.step = 0; ui.pick = null; ui.output = null; ui.toy = null; ui.reveal = false; ui.graded = null; ui.celebrate = null;
+    ui.step = 0; ui.pick = null; ui.toy = null; ui.reveal = false; ui.graded = null; ui.celebrate = null;
   }
   function setMode(mode) {
     if (!MODES[mode]) return;
@@ -365,9 +367,8 @@
 
   function codeBlock(l) {
     if (!l.code) return '<p class="sub">这一课还没有示例代码。</p>';
-    return '<pre><code>' + esc(source(l.code)) + '</code></pre>' +
-      (typeof l.code === 'function' ? '<div><button class="toybtn" data-act="run" data-v="' + esc(l.id) + '">运行看看</button></div>' +
-        (ui.output != null ? '<pre class="out" role="status">' + esc(ui.output) + '</pre>' : '') : '') +
+    var plain = '<pre><code>' + esc(source(l.code)) + '</code></pre>';
+    return (typeof l.code === 'function' ? '<div class="editor" data-editor="' + esc(l.id) + '">' + plain + '</div>' : plain) +
       (l.fix ? '<p class="sub">笔记订正：' + esc(l.fix) + '</p>' : '') +
       (l.issue ? '<p class="sub">原始笔记：<a href="https://github.com/weikee94/design-patterns/issues/' + Number(l.issue) + '" target="_blank" rel="noopener">Issue ' + Number(l.issue) + '</a></p>' : '');
   }
@@ -481,12 +482,35 @@
     return list.length ? list.map(card).join('') : '<p class="sub">没有找到。换个词试试。</p>';
   }
 
+  // 重画时留住正在用的编辑器，光标、撤销记录和运行结果都不丢
+  function placeEditor(old, focus) {
+    if (!PP.editor) return; // 脚本还没到
+    var slot = main.querySelector('[data-editor]');
+    if (!slot) return PP.editor.stop();
+    var id = slot.dataset.editor, code = find(id).code;
+    if (old && old.dataset.editor === id) {
+      slot.replaceWith(old);
+      if (old.contains(focus)) focus.focus({ preventScroll: true });
+      return;
+    }
+    PP.editor.mount(slot, {
+      code: source(code), draft: ui.drafts[id],
+      fallback: function () { return run(code); },
+      save: function (text) {
+        if (text === null) delete ui.drafts[id]; else ui.drafts[id] = text;
+        remember(DRAFT_KEY, JSON.stringify(ui.drafts));
+      }
+    });
+  }
+
   // ---------- 渲染与路由 ----------
   function render() {
     var lesson = ui.route.indexOf('lesson-') === 0 ? find(ui.route.slice(7)) : null;
     var name = lesson ? 'lesson' : (views[ui.route] && ui.route !== 'lesson' ? ui.route : 'home');
     var focus = document.activeElement, key = focus && main.contains(focus) ? (focus.id ? '#' + focus.id : focus.dataset.act ? '[data-act="' + focus.dataset.act + '"][data-v="' + focus.dataset.v + '"]' : '') : '';
+    var editor = main.querySelector('[data-editor]');
     main.innerHTML = views[name](lesson);
+    placeEditor(editor, focus);
     var boot = document.getElementById('boot');
     if (boot) boot.remove();
     if (key) { var again = main.querySelector(key); if (again && !again.disabled) again.focus({ preventScroll: true }); }
@@ -551,13 +575,12 @@
       if (v === 'yes') finish(id); else setDone(id, false);
     },
     step: function (v) {
-      ui.step = Math.max(0, Math.min(4, Number(v))); ui.output = null; ui.pick = null; ui.reveal = false; ui.graded = null; ui.celebrate = null;
+      ui.step = Math.max(0, Math.min(4, Number(v))); ui.pick = null; ui.reveal = false; ui.graded = null; ui.celebrate = null;
       window.scrollTo(0, 0);
     },
     present: function () { ui.present = !ui.present; },
     done: function (v) { if (learned(student(), v)) setDone(v, false); else finish(v); },
     toy: function (v) { var l = find(ui.toy.id); ui.toy.msg = l.toy.acts[v][1](ui.toy.s); },
-    run: function (v) { ui.output = run(find(v).code); },
     pick: function (v) { ui.pick = v; var id = ui.route.slice(7); if (v === id) finish(id); },
     retry: function () { ui.pick = null; },
     symptom: function (v) { ui.symptom = Number(v); setTimeout(function () { var rx = document.getElementById('rx'); if (rx) rx.scrollIntoView({ block: 'nearest' }); }); },
@@ -699,6 +722,7 @@
     location.hash = 'home';
   });
   window.addEventListener('hashchange', go);
+  document.addEventListener('DOMContentLoaded', function () { placeEditor(); }); // 此时 editor.js 已到位
   store.subscribe(function (dataChanged) {
     if (dataChanged) render(); else document.getElementById('where').textContent = store.where();
   });
