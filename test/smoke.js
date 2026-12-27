@@ -14,11 +14,26 @@ const assert = require('assert');
   const url = 'file://' + path.join(__dirname, '..', 'index.html');
   await page.goto(url);
 
+  // 第一次打开：选讲法，直接进第一课
+  assert.strictEqual(await page.locator('.choice').count(), 2);
+  await page.click('.choice[data-v="easy"]');
+  await page.waitForSelector('.steps');
+  assert.ok(page.url().endsWith('#lesson-factory'));
+  // 走到一半回首页，能接着学
+  await page.click('.actions [data-v="1"]');
+  await page.click('a[href="#home"] >> nth=0');
+  assert.ok((await page.textContent('.hero')).includes('接着学'));
+  assert.strictEqual(await page.locator('main > .panel .tile.now').count(), 1, '首页应显示当前关卡');
+  await page.click('.hero button');
+  assert.strictEqual(await page.getAttribute('.steps [data-v="1"]', 'aria-pressed'), 'true');
+
   const lessons = await page.evaluate(() => PP.lessons.map((l) => ({
     id: l.id, name: l.name, cat: l.cat, case: l.case, acts: l.toy.acts.length, runnable: typeof l.code === 'function',
     missing: ['pic', 'name', 'en', 'one', 'story', 'play', 'toy', 'map', 'code', 'use', 'ai', 'avoid', 'say', 'case'].filter((k) => !l[k])
   })));
   assert.strictEqual(new Set(lessons.map((l) => l.id)).size, lessons.length, '课程 id 重复');
+  const route = await page.evaluate(() => PP.chapters.flatMap((c) => c[1]));
+  assert.deepStrictEqual([...route].sort(), lessons.map((l) => l.id).sort(), '关卡要正好覆盖每一课一次');
   const unknown = await page.evaluate(() => PP.symptoms.flatMap((s) => s.to).filter((id) => !PP.lessons.some((l) => l.id === id)));
   assert.deepStrictEqual(unknown, [], '门诊指向了不存在的课');
 
@@ -40,6 +55,7 @@ const assert = require('assert');
     assert.strictEqual(await page.locator('.options button').count(), 3, l.id);
     await page.click(`[data-act="pick"][data-v="${l.id}"]`);
     assert.strictEqual(await page.locator('button.right').count(), 1, l.id);
+    assert.strictEqual(await page.locator('#celebrate').count(), 1, l.id + ' 答对后应有庆祝');
   }
   // 正常模式：每课内容齐全、五步可走、自测能记进度
   const deepProblems = await page.evaluate(() => PP.lessons.flatMap((l) => {
@@ -52,12 +68,13 @@ const assert = require('assert');
   await page.goto(url + '#home');
   await page.click('#modes [data-mode="pro"]');
   assert.ok((await page.textContent('h1')).includes('今天学什么'));
-  assert.ok((await page.textContent('main')).includes(`1 / ${lessons.length} 课`), '两种模式的进度应分开');
+  assert.ok((await page.textContent('main')).includes(`0 / ${lessons.length} 课`), '两种模式的进度应分开');
   for (const l of lessons) {
     await page.goto(url + '#lesson-' + l.id);
     for (let i = 0; i < 5; i++) {
       await page.click(`.steps [data-v="${i}"]`);
       assert.ok(!/undefined|还没有正常模式/.test(await page.textContent('main')), l.id + ' 第 ' + i + ' 步');
+      assert.strictEqual(await page.evaluate(() => scrollY), 0, l.id + ' 换步后应回到顶部');
     }
     await page.click('[data-act="reveal"]');
     await page.click('[data-act="grade"][data-v="yes"]');
@@ -133,7 +150,7 @@ const assert = require('assert');
   }
 
   await page.click('#modes [data-mode="pro"]');
-  for (const hash of ['home', 'library', 'students', 'lesson-proxy']) {
+  for (const hash of ['home', 'library', 'students', 'studio', 'lesson-proxy']) {
     await page.goto(url + '#' + hash);
     for (const step of hash.startsWith('lesson') ? [0, 1, 3] : [null]) {
       if (step !== null) await page.click(`.steps [data-v="${step}"]`);
@@ -141,6 +158,12 @@ const assert = require('assert');
       assert.ok(over <= 0, '正常模式 ' + hash + ' 横向溢出 ' + over);
     }
   }
+
+  // 手机上课时“下一步”固定在屏幕底部
+  await page.goto(url + '#lesson-factory');
+  await page.click('.steps [data-v="0"]');
+  const box = await page.locator('.actions .primary').boundingBox();
+  assert.ok(box && box.y + box.height <= 800 && box.y > 650, '下一步不在屏幕底部: ' + JSON.stringify(box));
 
   assert.deepStrictEqual(errors, []);
   console.log('通过：' + lessons.length + ' 课');

@@ -3,10 +3,10 @@ PP.store = (function () {
   var KEY = 'pattern-playground-v1';
   var listeners = [];
 
-  function sample() {
+  function fresh() {
     return {
-      v: 1, t: 0, current: 'demo',
-      students: [{ id: 'demo', name: '小明（示例）', done: { module: 1, factory: 1, singleton: 1 }, pro: { module: 1 }, best: null }],
+      v: 1, t: 0, current: 'me',
+      students: [{ id: 'me', name: '我', done: {}, pro: {}, best: null }],
       edits: {}, custom: []
     };
   }
@@ -38,7 +38,7 @@ PP.store = (function () {
     }
   };
 
-  var state = local.load() || sample();
+  var state = local.load() || fresh();
   var loadedT = state.t;
   var cloudDoc = null, writing = false, dirty = false;
   var where = '进度保存在这台设备的浏览器里';
