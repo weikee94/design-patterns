@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>模式游乐园</title>
-<meta name="claude:search" content="教别人学设计模式的管理端。老师可以挑课、投屏上课、用小玩具演示工厂、单例、观察者等模式，让学员闯关测验并记录进度。积木风格的中文页面，也包含 React、Vue、性能和渲染模式。">
+<meta name="claude:search" content="学习和教授设计模式的中文页面，分启蒙和正常两种模式。启蒙模式用故事和小玩具讲给别人听，正常模式讲问题、结构、代码、取舍和自测。可记录学员进度，也包含 React、Vue、性能和渲染模式。">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Noto+Sans+SC:wght@400;500;700&family=ZCOOL+KuaiLe&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -12,6 +12,10 @@
 <div class="shell">
   <nav class="side" aria-label="主导航">
     <a class="logo" href="#home">模式游乐园</a>
+    <div class="modes" id="modes" role="group" aria-label="学习模式">
+      <button type="button" data-mode="easy">启蒙</button>
+      <button type="button" data-mode="pro">正常</button>
+    </div>
     <div class="links" id="nav"></div>
     <p class="where" id="where"></p>
   </nav>
@@ -22,6 +26,8 @@
 <script src="js/lessons-build.js"></script>
 <script src="js/lessons-act.js"></script>
 <script src="js/lessons-web.js"></script>
+<script src="js/pro-patterns.js"></script>
+<script src="js/pro-web.js"></script>
 <script src="js/clinic.js"></script>
 <script src="js/store.js"></script>
 <script src="js/app.js"></script>

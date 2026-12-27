@@ -6,7 +6,7 @@ PP.store = (function () {
   function sample() {
     return {
       v: 1, t: 0, current: 'demo',
-      students: [{ id: 'demo', name: '小明（示例）', done: { module: 1, factory: 1, singleton: 1 }, best: null }],
+      students: [{ id: 'demo', name: '小明（示例）', done: { module: 1, factory: 1, singleton: 1 }, pro: { module: 1 }, best: null }],
       edits: {}, custom: []
     };
   }
@@ -16,10 +16,12 @@ PP.store = (function () {
     var id = function (v) { return typeof v === 'string' && /^[a-z0-9-]+$/i.test(v); };
     var text = function (v) { return v === undefined || typeof v === 'string'; };
     var obj = function (v) { return !!v && typeof v === 'object' && !Array.isArray(v); };
+    var score = function (b) { return !b || (typeof b.score === 'number' && typeof b.total === 'number'); };
     return obj(s) && s.v === 1 && typeof s.t === 'number' && obj(s.edits) && Array.isArray(s.students) && Array.isArray(s.custom) &&
       s.students.every(function (x) {
-        return obj(x) && id(x.id) && typeof x.name === 'string' && obj(x.done) &&
-          (!x.best || (typeof x.best.score === 'number' && typeof x.best.total === 'number'));
+        // done 是启蒙模式进度，pro 是正常模式进度（旧备份里没有）
+        return obj(x) && id(x.id) && typeof x.name === 'string' && obj(x.done) && (x.pro === undefined || obj(x.pro)) &&
+          score(x.best) && score(x.bestPro);
       }) &&
       s.custom.every(function (x) {
         return obj(x) && id(x.id) && typeof x.name === 'string' && !!PP.cats[x.cat] && Array.isArray(x.story) &&
