@@ -10,7 +10,7 @@
   var DRAFT_KEY = 'pattern-playground-drafts';
   var DAY = 86400000;
   var GAPS = [7, 14, 30]; // 学会后隔几天复习
-  var ui = { route: 'home', step: 0, cat: 'all', search: '', toy: null, pick: null, drafts: {}, symptom: null, arena: null, confirm: null, studio: 'factory', present: false, note: '', mode: 'easy', chosen: false, reveal: false, graded: null, celebrate: null, resume: 0, last: null, critic: null };
+  var ui = { route: 'home', step: 0, cat: 'all', search: '', toy: null, pick: null, drafts: {}, symptom: null, arena: null, confirm: null, studio: 'factory', present: false, note: '', mode: 'easy', chosen: false, reveal: false, graded: null, celebrate: null, resume: 0, last: null, critic: null, replay: false };
   try {
     var saved = localStorage.getItem(MODE_KEY);
     if (saved) { ui.chosen = true; ui.mode = saved === 'pro' ? 'pro' : 'easy'; }
@@ -49,6 +49,7 @@
       var copy = Object.assign({}, l, PP.deep[l.id]), e = s.edits[l.id] || {}, plain = PP.easy[l.id];
       if (plain) ['why', 'limit', 'real', 'daily', 'kidAi', 'stop'].forEach(function (k, i) { copy[k] = plain[i]; });
       copy.kidCase = PP.easyCases[l.id];
+      copy.tryIt = PP.steps[l.id];
       ['one', 'play', 'note'].forEach(function (k) { if (typeof e[k] === 'string') copy[k] = e[k]; });
       copy.hidden = e.hidden === true;
       return copy;
@@ -230,7 +231,7 @@
       var nextLink = next ? '<a class="btn primary grow" href="#lesson-' + esc(next.id) + '">' + (learned(st, l.id) ? '下一课：' : '先跳过，下一课：') + esc(next.name) + '</a>'
         : '<a class="btn primary grow" href="#home">回首页</a>';
 
-      return '<div class="row between"><a href="#home">← 首页</a><div class="row">' + who() +
+      return '<div class="row between"><a class="back" href="#home">← 首页</a><div class="row">' + who() +
         '<button data-act="mode" data-v="' + other() + '">换' + MODES[other()].name + '模式</button>' +
         '<button data-act="present" aria-pressed="' + ui.present + '">投屏</button></div></div>' +
         '<div class="title">' + (isPro() ? '' : '<span class="pic" aria-hidden="true">' + esc(l.pic) + '</span>') + '<div><h1>' + esc(l.name) + '</h1><p class="sub">' + esc(l.en || '') + ' · ' + PP.cats[l.cat].tip + '</p></div></div>' +
@@ -371,6 +372,13 @@
       (l.fix ? '<p class="sub">笔记订正：' + esc(l.fix) + '</p>' : '') +
       (l.issue ? '<p class="sub">原始笔记：<a href="https://github.com/weikee94/design-patterns/issues/' + Number(l.issue) + '" target="_blank" rel="noopener">Issue ' + Number(l.issue) + '</a></p>' : '');
   }
+  // 学完就能在自己项目里动手
+  function tryIt(l) {
+    if (!l.tryIt) return '';
+    return '<div class="panel tryit"><h3>在你的项目里上手</h3><ol>' + ['找信号', '改一处', '验证'].map(function (name, i) {
+      return '<li><strong>' + name + '</strong><span>' + esc(l.tryIt[i]) + '</span></li>';
+    }).join('') + '</ol></div>';
+  }
   function note(title, text) { return '<div class="panel"><h3>' + title + '</h3><p>' + esc(text) + '</p></div>'; }
   // 工程说法：启蒙模式里收起来，想看再点开
   function engineering(l) {
@@ -393,7 +401,7 @@
         return '<li><strong>' + esc(r[0]) + '</strong><span>' + esc(r[1]) + '</span></li>';
       }).join('') + '</ol></div>';
     },
-    function (l) { return '<h3>改之后</h3>' + codeBlock(l); },
+    function (l) { return '<h3>改之后</h3>' + codeBlock(l) + tryIt(l); },
     function (l) {
       if (!l.pros) return missing();
       var related = (l.vs || []).map(function (v) {
@@ -451,7 +459,7 @@
     function (l) {
       return (l.real ? '<div class="panel"><h3>那它实际上是</h3><p>' + esc(l.real) + '</p>' +
         (l.map ? '<div class="table"><table><thead><tr><th>故事里</th><th>代码里</th></tr></thead><tbody>' +
-          l.map.map(function (m) { return '<tr><td>' + esc(m[0]) + '</td><td>' + esc(m[1]) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '') + '</div>' : '') + codeBlock(l);
+          l.map.map(function (m) { return '<tr><td>' + esc(m[0]) + '</td><td>' + esc(m[1]) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '') + '</div>' : '') + codeBlock(l) + tryIt(l);
     },
     function (l) {
       if (!l.daily) return l.use ? engineering(l) : '<p class="sub">这一课还没有补充应用场景。</p>';
@@ -521,6 +529,16 @@
       b.setAttribute('aria-pressed', String(b.dataset.mode === ui.mode));
     });
     document.getElementById('where').textContent = store.where();
+    document.body.classList.toggle('welcome', name === 'home' && !ui.chosen);
+    guide(name);
+  }
+  // 新手引导只在课程页和首页出现
+  function guide(name) {
+    if ((location.hash.slice(1) || 'home') !== ui.route) return; // 马上要换页，等下一次
+    var page = name === 'lesson' ? 'lesson' : name === 'home' && ui.chosen ? 'home' : null;
+    if (!page || ui.present) return PP.tour.close();
+    PP.tour.show(page, ui.replay);
+    ui.replay = false;
   }
 
   function go() {
@@ -688,7 +706,7 @@
     document.getElementById('grid').innerHTML = grid();
   });
   document.addEventListener('keydown', function (e) {
-    if (ui.route.indexOf('lesson-') !== 0 || e.altKey || e.ctrlKey || e.metaKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    if (ui.route.indexOf('lesson-') !== 0 || document.querySelector('dialog[open]') || e.altKey || e.ctrlKey || e.metaKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
     if (e.key === 'ArrowRight') { actions.step(ui.step + 1); render(); }
     else if (e.key === 'ArrowLeft') { actions.step(ui.step - 1); render(); }
     else if (e.key === 'Escape' && ui.present) { ui.present = false; render(); }
@@ -696,6 +714,12 @@
   document.getElementById('modes').addEventListener('click', function (e) {
     var b = e.target.closest('button');
     if (b) { setMode(b.dataset.mode); render(); }
+  });
+  document.getElementById('help').addEventListener('click', function () {
+    ui.replay = true; ui.present = false;
+    if (ui.route.indexOf('lesson-') === 0 || ui.route === 'home') return render();
+    ui.chosen = true;
+    location.hash = 'home';
   });
   window.addEventListener('hashchange', go);
   document.addEventListener('DOMContentLoaded', function () { placeEditor(); }); // 此时 editor.js 已到位
