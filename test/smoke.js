@@ -142,6 +142,12 @@ const assert = require('assert');
     }
   }
 
+  // 字体服务器没有响应时，页面也要能显示
+  const slow = await browser.newPage();
+  await slow.route(/^https:/, () => {}); // 一直不回应
+  await slow.goto(url, { waitUntil: 'commit' });
+  await slow.waitForFunction(() => performance.getEntriesByName('first-contentful-paint').length > 0, null, { timeout: 5000 });
+
   assert.deepStrictEqual(errors, []);
   console.log('通过：' + lessons.length + ' 课');
   await browser.close();
